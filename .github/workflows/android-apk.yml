@@ -44,7 +44,9 @@ jobs:
           manifest.write_text(content)
           PY
 
-      - run: npm run icons
+            - name: Generate icons
+        run: |
+          npx @capacitor/assets generate --android --iconBackgroundColor '#0a0a0c' --splashBackgroundColor '#0a0a0c'
 
       - run: npx cap sync android
 
