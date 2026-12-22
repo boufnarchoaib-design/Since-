@@ -2,11 +2,14 @@
   "name": "since-time-tracker",
   "version": "1.0.0",
   "private": true,
-  "scripts": { "icons": "npx @capacitor/assets generate --android --iconBackgroundColor #0a0a0c --splashBackgroundColor #0a0a0c" },
+  "scripts": { "icons": "capacitor-assets generate --android --iconBackgroundColor #0a0a0c --splashBackgroundColor #0a0a0c" },
   "dependencies": {
     "@capacitor/android": "^6.1.0",
     "@capacitor/core": "^6.1.0",
     "@capacitor/local-notifications": "^6.1.0"
   },
-  "devDependencies": { "@capacitor/cli": "^6.1.0" }
+  "devDependencies": {
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^6.1.0"
+  }
 }

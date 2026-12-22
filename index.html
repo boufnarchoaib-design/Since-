@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Since – Time Tracker</title>
-<meta name="claude:search" content="Since is a dark, minimalist time tracker. Save any past date, see years, months, days and a live counter since it, the next anniversary, and set reminders per date. Search, pin, sort, backup and restore. Similar to a days-since or memory counter app.">
+<meta name="claude:search" content="Since is a dark, minimalist time tracker. Save any past date, see years, months, days and a live counter since it, the next anniversary, milestones, and set reminders per date. Search, filter, pin, sort, share, backup and restore.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 :root{--bg:#0a0a0c;--bg2:#15151a;--card:rgba(255,255,255,.055);--bd:rgba(255,255,255,.1);--tx:#f2f2f5;--mu:#8c8c98;--ac:#b9a7ff;--ac2:#7fd6ff;--dg:#ff6b7a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -21,8 +21,12 @@ h1 i{color:var(--ac)}
 .ib{background:var(--card);border:1px solid var(--bd);color:var(--tx);width:40px;height:40px;border-radius:14px;font-size:17px;cursor:pointer;backdrop-filter:blur(14px)}
 input,textarea,select{width:100%;background:var(--card);border:1px solid var(--bd);color:var(--tx);border-radius:14px;padding:12px 14px;font:inherit;font-size:15px;outline:none;color-scheme:light dark}
 input:focus,textarea:focus,select:focus{border-color:var(--ac)}
-.bar{display:flex;gap:8px;margin-bottom:14px}
-.bar select{width:auto;flex:0 0 auto}
+.bar{display:flex;gap:8px;margin-bottom:10px}
+.bar select{width:auto;flex:0 0 auto;max-width:165px}
+.cats{display:flex;gap:6px;overflow-x:auto;padding:2px 0 12px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.cats::-webkit-scrollbar{display:none}
+.cats button{flex:0 0 auto;padding:6px 12px;border-radius:99px;border:1px solid var(--bd);background:var(--card);color:var(--mu);font:inherit;font-size:12px;cursor:pointer}
+.cats button.on{border-color:var(--ac);color:var(--ac);background:color-mix(in srgb,var(--ac) 14%,transparent)}
 .card{position:relative;display:flex;gap:14px;align-items:center;background:linear-gradient(135deg,var(--card),transparent);border:1px solid var(--bd);border-radius:24px;padding:16px;margin-bottom:12px;backdrop-filter:blur(16px);cursor:pointer;animation:in .45s both;transition:transform .2s}
 .card:active{transform:scale(.98)}
 @keyframes in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
@@ -47,24 +51,30 @@ input:focus,textarea:focus,select:focus{border-color:var(--ac)}
 .g b{display:block;font-size:22px;font-weight:300}.g span{font-size:10px;color:var(--mu);text-transform:uppercase;letter-spacing:1px}
 .pane{background:var(--card);border:1px solid var(--bd);border-radius:20px;padding:16px;margin-bottom:12px;font-size:14px;line-height:1.55}
 .pane h4{margin:0 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:1.4px;color:var(--mu);font-weight:500}
+.ms{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--bd);gap:8px}
+.ms:last-child{border-bottom:0;padding-bottom:0}
+.ms b{font-weight:500;white-space:nowrap}
+.ms span{color:var(--mu);font-size:12px;text-align:right}
 .row{display:flex;gap:8px;margin-bottom:10px}.row>*{flex:1}
 label{display:block;font-size:12px;color:var(--mu);margin:14px 0 6px}
 .btn{border:1px solid var(--bd);background:var(--card);color:var(--tx);border-radius:14px;padding:13px;font:inherit;font-size:15px;cursor:pointer;width:100%}
 .btn.pri{background:linear-gradient(135deg,var(--ac),var(--ac2));color:#0a0a0c;border:0;font-weight:600}
 .btn.dg{color:var(--dg)}
+.btn.sm{padding:10px 12px;font-size:14px}
 .emojis{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .emojis button{width:40px;height:40px;border-radius:12px;border:1px solid var(--bd);background:var(--card);font-size:20px;cursor:pointer}
 .emojis button.on{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 20%,transparent)}
 .chips{display:flex;gap:6px;flex-wrap:wrap}.chips button{padding:8px 12px;border-radius:99px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit;font-size:13px;cursor:pointer}
 .chips button.on{border-color:var(--ac);color:var(--ac)}
-.toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:var(--bg2);border:1px solid var(--bd);padding:10px 16px;border-radius:99px;font-size:13px;z-index:9;animation:in .3s both}
+.toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:var(--bg2);border:1px solid var(--bd);padding:10px 16px;border-radius:99px;font-size:13px;z-index:9;animation:in .3s both;max-width:90vw;text-align:center}
 .hid{display:none}
 </style>
 </head>
 <body>
 <div class="app" id="home">
  <div class="top"><div><h1>Since<i>.</i></h1><p class="sub" id="sub"></p></div><button class="ib" id="more" aria-label="Backup and settings">⚙︎</button></div>
- <div class="bar"><input id="q" type="search" placeholder="Search dates"><select id="sort"><option value="new">Newest</option><option value="old">Oldest</option><option value="add">Recently added</option></select></div>
+ <div class="bar"><input id="q" type="search" placeholder="Search dates"><select id="sort" aria-label="Sort dates"><option value="new">Newest</option><option value="old">Oldest</option><option value="add">Recently added</option><option value="ann">Next anniversary</option><option value="az">Title (A–Z)</option></select></div>
+ <div class="cats hid" id="catbar"></div>
  <div id="list"></div>
 </div>
 <button class="fab" id="fab" aria-label="Add date">+</button>
@@ -72,151 +82,243 @@ label{display:block;font-size:12px;color:var(--mu);margin:14px 0 6px}
 <script>
 var EMO=["🎓","❤️","✈️","🏠","👶","💍","🎂","🌅","📸","🐾","💼","🌱","🎵","⭐","🏆","🕊️"];
 var CATS=["Personal","Relationships","Education","Travel","Memories","Other"];
-var D=[],sort="new",openId=null,tick=null;
-function ld(){try{D=JSON.parse(localStorage.getItem("since.v1")||"[]")}catch(e){D=[]}try{sort=localStorage.getItem("since.sort")||"new"}catch(e){}}
+var FREQS=["off","daily","weekly","monthly","custom"];
+var MS=[100,200,365,500,730,1000,1500,2000,2500,3000,4000,5000,7500,10000];
+var D=[],sort="new",activeCat="",openId=null,tick=null,backFn=null,inSheet=false;
+var _rsBusy=false,_rsAgain=false;
+
+function ld(){try{var raw=JSON.parse(localStorage.getItem("since.v1")||"[]");D=Array.isArray(raw)?raw.map(cleanEntry).filter(Boolean):[]}catch(e){D=[]}try{sort=localStorage.getItem("since.sort")||"new"}catch(e){}}
 function sv(){try{localStorage.setItem("since.v1",JSON.stringify(D))}catch(e){}clearTimeout(window._rs);window._rs=setTimeout(resched,400)}
 function $(i){return document.getElementById(i)}
-function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
-function P(s){var a=s.split("-");return{y:+a[0],m:+a[1],d:+a[2]}}
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function P(s){var a=String(s).split("-");return{y:+a[0],m:+a[1],d:+a[2]}}
 function dim(y,m){return new Date(y,m,0).getDate()}
 function utc(o){return Date.UTC(o.y,o.m-1,o.d)}
+function pad2(v){return(v<10?"0":"")+v}
+function validDate(s){if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;var a=P(s);if(a.m<1||a.m>12||a.d<1||a.d>dim(a.y,a.m))return false;return true}
+function validTime(s){return typeof s==="string"&&/^([01]\d|2[0-3]):[0-5]\d$/.test(s)}
+function cleanNotif(n){var f=n&&FREQS.indexOf(n.f)>-1?n.f:"off";var t=n&&validTime(n.t)?n.t:"08:00";var ev=n?Math.min(3650,Math.max(1,parseInt(n.every,10)||30)):30;return{f:f,t:t,every:ev}}
+function cleanEntry(x){if(!x||typeof x!=="object"||!x.id||!x.title||!validDate(x.date))return null;
+ return{id:String(x.id).slice(0,64),title:String(x.title).trim().slice(0,60),date:x.date,icon:String(x.icon||"⭐").slice(0,8),cat:String(x.cat||"").slice(0,40),desc:String(x.desc||"").slice(0,2000),pin:!!x.pin,created:Number(x.created)||Date.now(),n:cleanNotif(x.n),last:Number(x.last)||0}}
 function today(){var n=new Date();return{y:n.getFullYear(),m:n.getMonth()+1,d:n.getDate()}}
-function calc(s){var a=P(s),b=today(),y=b.y-a.y,m=b.m-a.m,d=b.d-a.d;
+function diffYMD(a,b){var y=b.y-a.y,m=b.m-a.m,d=b.d-a.d;
  if(d<0){m--;var pm=b.m-1,py=b.y;if(pm<1){pm=12;py--}d+=dim(py,pm)}
  if(m<0){y--;m+=12}
- var days=Math.round((utc(b)-utc(a))/864e5);
- return{y:y,m:m,d:d,days:days,w:Math.floor(days/7)}}
-function nextAnn(s){var a=P(s),b=today(),y=b.y;
+ return{y:y,m:m,d:d}}
+function calc(s){var a=P(s),b=today(),days=Math.round((utc(b)-utc(a))/864e5),future=days<0;
+ var ad=Math.abs(days),ymd=future?diffYMD(b,a):diffYMD(a,b);
+ return{y:ymd.y,m:ymd.m,d:ymd.d,days:ad,signedDays:days,w:Math.floor(ad/7),future:future}}
+function nextAnn(s){var a=P(s),b=today(),y=Math.max(b.y,a.y+1);
  function mk(yy){return{y:yy,m:a.m,d:Math.min(a.d,dim(yy,a.m))}}
- var n=mk(y);if(utc(n)<utc(b)){n=mk(y+1)}
+ if(utc(a)>utc(b)){var leftF=Math.round((utc(a)-utc(b))/864e5);return{date:a,left:leftF,age:0,future:true}}
+ var n=mk(b.y);if(utc(n)<utc(b)){n=mk(b.y+1)}
  var left=Math.round((utc(n)-utc(b))/864e5);
- return{date:n,left:left,age:n.y-a.y}}
+ return{date:n,left:left,age:n.y-a.y,future:false}}
+function milestones(s){var a=P(s),b=today(),cur=Math.round((utc(b)-utc(a))/864e5),out=[];
+ var start=cur<0?0:cur;
+ for(var i=0;i<MS.length&&out.length<3;i++){if(MS[i]>=start)out.push(MS[i])}
+ var step=10000;while(out.length<3){var m=Math.ceil((Math.max(start,10001))/step)*step;while(out.indexOf(m)>-1)m+=step;out.push(m)}
+ return out.map(function(days){var dt=new Date(Date.UTC(a.y,a.m-1,a.d+days));
+  var o={y:dt.getUTCFullYear(),m:dt.getUTCMonth()+1,d:dt.getUTCDate()};
+  return{days:days,date:o.y+"-"+pad2(o.m)+"-"+pad2(o.d),left:days-cur}})}
 function fmt(s){var a=P(s);return new Date(a.y,a.m-1,a.d).toLocaleDateString(undefined,{day:"numeric",month:"long",year:"numeric"})}
 function n(x){return x.toLocaleString()}
 function plural(v,u){return v+" "+u+(v===1?"":"s")}
-function head(c){if(c.y>=1)return plural(c.y,"year")+" ago";if(c.m>=1)return plural(c.m,"month")+" ago";if(c.days===0)return"Today";return plural(c.days,"day")+" ago"}
+function head(c){if(c.days===0)return"Today";
+ var unit=c.y>=1?plural(c.y,"year"):c.m>=1?plural(c.m,"month"):plural(c.days,"day");
+ return c.future?"In "+unit:unit+" ago"}
 function toast(t){var e=document.createElement("div");e.className="toast";e.textContent=t;document.body.appendChild(e);setTimeout(function(){e.remove()},2200)}
+function getTheme(){try{return localStorage.getItem("since.theme")||"auto"}catch(x){return"auto"}}
+function setTheme(v){if(v==="auto")document.documentElement.removeAttribute("data-theme");else document.documentElement.setAttribute("data-theme",v);try{localStorage.setItem("since.theme",v)}catch(x){}}
+
+function pushSheet(){if(!inSheet){inSheet=true;try{history.pushState({sheet:1},"")}catch(x){}}}
+function popSheetState(){if(inSheet){inSheet=false;try{if(history.state&&history.state.sheet)history.back()}catch(x){}}}
+window.addEventListener("popstate",function(){if(inSheet&&backFn){inSheet=false;backFn()}});
+
+function renderCats(){var used=[];D.forEach(function(e){if(e.cat&&used.indexOf(e.cat)===-1)used.push(e.cat)});
+ if(activeCat&&used.indexOf(activeCat)===-1)activeCat="";
+ var bar=$("catbar");
+ if(!used.length){bar.className="cats hid";bar.innerHTML="";return}
+ bar.className="cats";
+ var all=[""].concat(used.sort());
+ bar.innerHTML=all.map(function(c){return'<button type="button" data-c="'+esc(c)+'" class="'+(c===activeCat?"on":"")+'">'+(c?esc(c):"All")+'</button>'}).join("")}
+
 function render(){
+ renderCats();
  var q=$("q").value.trim().toLowerCase();
- var L=D.filter(function(e){return!q||(e.title+" "+(e.desc||"")+" "+(e.cat||"")).toLowerCase().indexOf(q)>-1});
+ var L=D.filter(function(e){
+  if(activeCat&&e.cat!==activeCat)return false;
+  return!q||(e.title+" "+(e.desc||"")+" "+(e.cat||"")).toLowerCase().indexOf(q)>-1});
  L.sort(function(a,b){var p=(b.pin?1:0)-(a.pin?1:0);if(p)return p;
-  if(sort==="add")return b.created-a.created;
+  if(sort==="add")return(b.created||0)-(a.created||0);
+  if(sort==="az")return a.title.localeCompare(b.title);
+  if(sort==="ann")return nextAnn(a.date).left-nextAnn(b.date).left;
   return sort==="old"?(a.date<b.date?-1:1):(a.date<b.date?1:-1)});
  $("sub").textContent=D.length?plural(D.length,"moment")+" kept":"Time, quietly counted";
  $("sort").value=sort;
- if(!L.length){$("list").innerHTML='<div class="empty"><div class="big">'+(D.length?"🔎":"⏳")+'</div><p>'+(D.length?"Nothing matches your search.":"Save a date that matters.<br>We’ll remind you how far you’ve come.")+'</p></div>';return}
+ if(!L.length){$("list").innerHTML='<div class="empty"><div class="big">'+(D.length?"🔎":"⏳")+'</div><p>'+(D.length?"Nothing matches your filter.":"Save a date that matters.<br>We’ll remind you how far you’ve come.")+'</p></div>';return}
  $("list").innerHTML=L.map(function(e,i){var c=calc(e.date);
-  return'<div class="card" data-id="'+e.id+'" style="animation-delay:'+Math.min(i,8)*45+'ms">'+(e.pin?'<span class="pin">📌</span>':"")+
+  return'<div class="card" data-id="'+esc(e.id)+'" style="animation-delay:'+Math.min(i,8)*45+'ms">'+(e.pin?'<span class="pin">📌</span>':"")+
   '<div class="em">'+esc(e.icon)+'</div><div class="ct"><b>'+esc(e.title)+'</b><span>'+fmt(e.date)+' · '+head(c)+'</span></div>'+
-  '<div class="dn"><b>'+n(c.days)+'</b><span>days</span></div></div>'}).join("")}
+  '<div class="dn"><b>'+n(c.days)+'</b><span>'+(c.future?"days left":"days")+'</span></div></div>'}).join("")}
+
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
-function close(){clearInterval(tick);tick=null;openId=null;$("layer").innerHTML="";render()}
-function sheet(h){$("layer").innerHTML='<div class="sheet"><div class="app">'+h+'</div></div>'}
+function stopTick(){clearInterval(tick);tick=null}
+function close(fromPop){stopTick();openId=null;backFn=null;$("layer").innerHTML="";if(!fromPop)popSheetState();render()}
+function sheet(h,onBack){stopTick();backFn=onBack||close;pushSheet();$("layer").innerHTML='<div class="sheet"><div class="app">'+h+'</div></div>'}
 function nfText(e){var f=e.n.f;if(f==="off")return"Reminders off";
- var w={daily:"Every day",weekly:"Every week",monthly:"Every month",custom:"Every "+e.n.every+" days"}[f];return w+" at "+e.n.t}
+ var w={daily:"Every day",weekly:"Every week",monthly:"Every month",custom:"Every "+e.n.every+" days"}[f]||"Reminders off";
+ return w+" at "+e.n.t}
+function ordinal(v){var s=["th","st","nd","rd"],r=v%100;return v+(s[(r-20)%10]||s[r]||s[0])}
+
+function shareEntry(e){var c=calc(e.date);
+ var parts=[];if(c.y)parts.push(plural(c.y,"year"));if(c.m)parts.push(plural(c.m,"month"));if(c.d||!parts.length)parts.push(plural(c.d,"day"));
+ var text=e.icon+" "+e.title+" — "+(c.days===0?"Today":n(c.days)+" "+ (c.days===1?"day":"days")+(c.future?" to go":" ago"))+" ("+parts.join(", ")+")\n"+fmt(e.date);
+ if(navigator.share){navigator.share({title:e.title,text:text}).catch(function(){});return}
+ try{navigator.clipboard.writeText(text).then(function(){toast("Copied to clipboard")},function(){toast("Could not share")})}catch(x){toast("Could not share")}}
+
 function detail(id){var e=D.find(function(x){return x.id===id});if(!e)return close();openId=id;
- sheet('<div class="top"><button class="ib" id="bk" aria-label="Back">←</button><div><button class="ib" id="pn" aria-label="Pin">'+(e.pin?"📌":"📍")+'</button> <button class="ib" id="ed" aria-label="Edit">✎</button></div></div>'+
+ var ms=milestones(e.date);
+ sheet('<div class="top"><button class="ib" id="bk" aria-label="Back">←</button><div><button class="ib" id="sh" aria-label="Share">↗</button> <button class="ib" id="pn" aria-label="Pin">'+(e.pin?"📌":"📍")+'</button> <button class="ib" id="ed" aria-label="Edit">✎</button></div></div>'+
  '<div class="hero"><div class="em">'+esc(e.icon)+'</div><h2>'+esc(e.title)+'</h2><div class="ago" id="ag"></div><div class="live" id="lv"></div><div class="hms" id="hm"></div></div>'+
  '<div class="grid" id="gr"></div>'+
  '<div class="pane"><h4>Original date</h4>'+fmt(e.date)+(e.cat?' · '+esc(e.cat):"")+'</div>'+
  '<div class="pane"><h4>Next anniversary</h4><span id="na"></span></div>'+
+ '<div class="pane"><h4>Upcoming milestones</h4>'+ms.map(function(m){return'<div class="ms"><b>'+n(m.days)+' days</b><span>'+fmt(m.date)+' · '+(m.left===0?'Today 🎉':'in '+plural(m.left,'day'))+'</span></div>'}).join("")+'</div>'+
  (e.desc?'<div class="pane"><h4>Story</h4>'+esc(e.desc).replace(/\n/g,"<br>")+'</div>':"")+
- '<div class="pane"><h4>Notifications</h4>'+nfText(e)+'<div style="height:10px"></div><button class="btn" id="nf">Notification settings</button></div>'+
- '<button class="btn dg" id="dl">Delete</button>');
- $("bk").onclick=close;
+ '<div class="pane"><h4>Notifications</h4>'+esc(nfText(e))+'<div style="height:10px"></div><button class="btn" id="nf">Notification settings</button></div>'+
+ '<button class="btn dg" id="dl">Delete</button>',close);
+ $("bk").onclick=function(){close()};
+ $("sh").onclick=function(){shareEntry(e)};
  $("pn").onclick=function(){e.pin=!e.pin;sv();detail(id)};
  $("ed").onclick=function(){form(e)};
  $("nf").onclick=function(){notifSheet(e)};
  $("dl").onclick=function(){if($("dl").dataset.s){D=D.filter(function(x){return x.id!==id});sv();close()}else{$("dl").dataset.s=1;$("dl").textContent="Tap again to delete for good"}};
- function up(){var c=calc(e.date),nw=new Date(),a=P(e.date),mid=new Date(a.y,a.m-1,a.d),ms=nw-mid;
-  var hh=Math.floor(ms/36e5)%24,mm=Math.floor(ms/6e4)%60,ss=Math.floor(ms/1e3)%60;
-  function z(v){return(v<10?"0":"")+v}
-  $("ag").textContent=head(c);$("lv").textContent=n(c.days);$("hm").textContent=z(hh)+":"+z(mm)+":"+z(ss)+" · DAYS SINCE";
+ function up(){var c=calc(e.date),nw=new Date();
+  var hh=c.future?23-nw.getHours():nw.getHours(),mm=c.future?59-nw.getMinutes():nw.getMinutes(),ss=c.future?59-nw.getSeconds():nw.getSeconds();
+  $("ag").textContent=head(c);$("lv").textContent=n(c.days);
+  $("hm").textContent=pad2(hh)+":"+pad2(mm)+":"+pad2(ss)+(c.future?" · DAYS UNTIL":" · DAYS SINCE");
   $("gr").innerHTML=[[c.y,"Years"],[c.m,"Months"],[c.w,"Weeks"],[c.d,"Days"]].map(function(p){return'<div class="g"><b>'+n(p[0])+'</b><span>'+p[1]+'</span></div>'}).join("");
-  var x=nextAnn(e.date);$("na").textContent=x.left===0?"Today — "+ordinal(x.age)+" anniversary 🎉":fmt(x.date.y+"-"+x.date.m+"-"+x.date.d)+" · "+ordinal(x.age)+" anniversary in "+plural(x.left,"day")}
- up();clearInterval(tick);tick=setInterval(up,1000)}
-function ordinal(v){var s=["th","st","nd","rd"],r=v%100;return v+(s[(r-20)%10]||s[r]||s[0])}
+  var x=nextAnn(e.date);
+  $("na").textContent=x.future?"Event date in "+plural(x.left,"day"):x.left===0?"Today — "+ordinal(x.age)+" anniversary 🎉":fmt(x.date.y+"-"+pad2(x.date.m)+"-"+pad2(x.date.d))+" · "+ordinal(x.age)+" anniversary in "+plural(x.left,"day")}
+ up();tick=setInterval(up,1000)}
+
 function form(e){var ed=!!e;e=e||{icon:"⭐",cat:"",n:{f:"off",t:"08:00",every:30}};var ic=e.icon,cat=e.cat||"";
- var td=today(),mx=td.y+"-"+("0"+td.m).slice(-2)+"-"+("0"+td.d).slice(-2);
- sheet('<div class="top"><button class="ib" id="bk">←</button><h1 style="font-size:24px;margin:8px 0">'+(ed?"Edit date":"New date")+'</h1><span style="width:40px"></span></div>'+
+ var td=today(),mx=td.y+"-"+pad2(td.m)+"-"+pad2(td.d);
+ var goBack=function(){ed?detail(e.id):close()};
+ sheet('<div class="top"><button class="ib" id="bk" aria-label="Back">←</button><h1 style="font-size:24px;margin:8px 0">'+(ed?"Edit date":"New date")+'</h1><span style="width:40px"></span></div>'+
  '<label>Title</label><input id="ti" maxlength="60" placeholder="First day at university" value="'+esc(e.title)+'">'+
- '<label>Date</label><input id="dt" type="date" max="'+mx+'" value="'+(e.date||"")+'">'+
- '<label>Icon</label><input id="ie" maxlength="4" value="'+esc(ic)+'" style="width:90px;text-align:center;font-size:22px"><div class="emojis" id="em">'+EMO.map(function(m){return'<button type="button" data-e="'+m+'">'+m+'</button>'}).join("")+'</div>'+
+ '<label>Date</label><input id="dt" type="date" max="'+mx+'" value="'+esc(e.date||"")+'">'+
+ '<label>Icon</label><input id="ie" maxlength="8" value="'+esc(ic)+'" style="width:90px;text-align:center;font-size:22px"><div class="emojis" id="em">'+EMO.map(function(m){return'<button type="button" data-e="'+m+'" class="'+(m===ic?"on":"")+'">'+m+'</button>'}).join("")+'</div>'+
  '<label>Category (optional)</label><div class="chips" id="ch">'+CATS.map(function(c){return'<button type="button" data-c="'+c+'" class="'+(c===cat?"on":"")+'">'+c+'</button>'}).join("")+'</div>'+
  '<label>Description (optional)</label><textarea id="ds" rows="4" placeholder="What made this day matter?">'+esc(e.desc)+'</textarea>'+
- '<div style="height:18px"></div><button class="btn pri" id="sa">Save</button>');
- $("bk").onclick=function(){ed?detail(e.id):close()};
- $("em").onclick=function(ev){var b=ev.target.closest("button");if(b){$("ie").value=b.dataset.e}};
+ '<div style="height:18px"></div><button class="btn pri" id="sa">Save</button>',goBack);
+ function syncEmo(){var v=$("ie").value;[].forEach.call($("em").children,function(x){x.className=x.dataset.e===v?"on":""})}
+ $("bk").onclick=goBack;
+ $("ie").oninput=syncEmo;
+ $("em").onclick=function(ev){var b=ev.target.closest("button");if(b){$("ie").value=b.dataset.e;syncEmo()}};
  $("ch").onclick=function(ev){var b=ev.target.closest("button");if(!b)return;cat=cat===b.dataset.c?"":b.dataset.c;[].forEach.call($("ch").children,function(x){x.className=x.dataset.c===cat?"on":""})};
  $("sa").onclick=function(){var t=$("ti").value.trim(),d=$("dt").value;
-  if(!t){toast("Add a title");return}if(!d){toast("Pick a date");return}
-  if(ed){e.title=t;e.date=d;e.icon=$("ie").value||"⭐";e.cat=cat;e.desc=$("ds").value.trim();e.last=0}
-  else{e={id:uid(),title:t,date:d,icon:$("ie").value||"⭐",cat:cat,desc:$("ds").value.trim(),pin:false,created:Date.now(),n:e.n,last:0};D.push(e)}
-  sv();detail(e.id);if(!ed){notifSheet(e)}}}
+  if(!t){toast("Add a title");return}if(!validDate(d)){toast("Pick a valid date");return}
+  if(ed){e.title=t;e.date=d;e.icon=$("ie").value.trim()||"⭐";e.cat=cat;e.desc=$("ds").value.trim();e.last=0;sv();detail(e.id)}
+  else{e={id:uid(),title:t,date:d,icon:$("ie").value.trim()||"⭐",cat:cat,desc:$("ds").value.trim(),pin:false,created:Date.now(),n:cleanNotif(e.n),last:0};D.push(e);sv();notifSheet(e)}}}
+
 function notifSheet(e){var f=e.n.f;
- sheet('<div class="top"><button class="ib" id="bk">←</button><h1 style="font-size:24px;margin:8px 0">Notifications</h1><span style="width:40px"></span></div><p class="sub">'+esc(e.title)+'</p>'+
+ var goBack=function(){detail(e.id)};
+ sheet('<div class="top"><button class="ib" id="bk" aria-label="Back">←</button><h1 style="font-size:24px;margin:8px 0">Notifications</h1><span style="width:40px"></span></div><p class="sub">'+esc(e.title)+'</p>'+
  '<label>Frequency</label><div class="chips" id="fr">'+[["off","Off"],["daily","Daily"],["weekly","Weekly"],["monthly","Monthly"],["custom","Custom"]].map(function(p){return'<button type="button" data-f="'+p[0]+'" class="'+(p[0]===f?"on":"")+'">'+p[1]+'</button>'}).join("")+'</div>'+
- '<div id="cu" class="'+(f==="custom"?"":"hid")+'"><label>Every how many days?</label><input id="ev" type="number" min="1" max="3650" value="'+e.n.every+'"></div>'+
+ '<div id="cu" class="'+(f==="custom"?"":"hid")+'"><label>Every how many days?</label><input id="ev" type="number" min="1" max="3650" value="'+esc(e.n.every)+'"></div>'+
  '<label>Time</label><div class="chips" id="tm">'+[["08:00","Morning"],["14:00","Afternoon"],["19:00","Evening"]].map(function(p){return'<button type="button" data-t="'+p[0]+'" class="'+(p[0]===e.n.t?"on":"")+'">'+p[1]+'</button>'}).join("")+'</div>'+
- '<div style="height:10px"></div><input id="ct" type="time" value="'+e.n.t+'">'+
+ '<div style="height:10px"></div><input id="ct" type="time" value="'+esc(e.n.t)+'">'+
  '<div class="pane" style="margin-top:18px"><h4>How reminders work here</h4>Weekly fires on the weekday of your date, monthly on its day of the month, custom every N days. Reminders are scheduled with Android system alarms, so they arrive even when the app is closed.</div>'+
- '<button class="btn" id="pm" style="margin-bottom:10px">Allow notifications</button><button class="btn pri" id="sa">Done</button>');
- $("bk").onclick=function(){detail(e.id)};
+ '<button class="btn" id="pm" style="margin-bottom:10px">Allow notifications</button><button class="btn pri" id="sa">Done</button>',goBack);
+ $("bk").onclick=goBack;
  $("fr").onclick=function(ev){var b=ev.target.closest("button");if(!b)return;f=b.dataset.f;[].forEach.call($("fr").children,function(x){x.className=x.dataset.f===f?"on":""});$("cu").className=f==="custom"?"":"hid"};
  $("tm").onclick=function(ev){var b=ev.target.closest("button");if(b){$("ct").value=b.dataset.t;[].forEach.call($("tm").children,function(x){x.className=x===b?"on":""})}};
+ $("ct").oninput=function(){var v=this.value;[].forEach.call($("tm").children,function(x){x.className=x.dataset.t===v?"on":""})};
  $("pm").onclick=function(){askPerm()};
- $("sa").onclick=function(){e.n={f:f,t:$("ct").value||"08:00",every:Math.max(1,parseInt($("ev").value)||30)};e.last=0;sv();detail(e.id);toast(f==="off"?"Reminders off":"Reminder saved")}}
-function settings(){
- sheet('<div class="top"><button class="ib" id="bk">←</button><h1 style="font-size:24px;margin:8px 0">Backup</h1><span style="width:40px"></span></div>'+
- '<div class="pane"><h4>Export</h4>Copy all entries as text and keep it somewhere safe.<div style="height:10px"></div><button class="btn" id="cp">Copy backup</button></div>'+
- '<div class="pane"><h4>Restore</h4>Paste a backup below. Existing entries with the same id are updated, others are kept.<textarea id="rs" rows="5" placeholder="Paste backup here" style="margin:10px 0"></textarea><button class="btn pri" id="ri">Restore</button></div>'+
- '<div class="pane"><h4>Theme</h4><div class="chips" id="th"><button data-v="auto">Auto</button><button data-v="dark">Dark</button><button data-v="light">Light</button></div></div>'+
- '<div class="pane"><h4>Privacy</h4>Everything stays on this device. No account, no tracking.</div>');
- $("bk").onclick=close;
- $("cp").onclick=function(){var t=JSON.stringify({app:"since",v:1,items:D});
+ $("sa").onclick=function(){var tv=$("ct").value;e.n=cleanNotif({f:f,t:validTime(tv)?tv:"08:00",every:$("ev").value});e.last=0;sv();detail(e.id);toast(f==="off"?"Reminders off":"Reminder saved")}}
+
+function restoreText(raw){try{var o=JSON.parse(raw),it=o&&o.items?o.items:o;if(!Array.isArray(it))throw 0;var c=0;
+ it.forEach(function(rawItem){var x=cleanEntry(rawItem);if(!x)return;
+  var i=D.findIndex(function(y){return y.id===x.id});if(i>-1)D[i]=x;else D.push(x);c++});
+ sv();toast(c+" restored")}catch(x){toast("That doesn’t look like a backup")}}
+
+function settings(){var th=getTheme();
+ sheet('<div class="top"><button class="ib" id="bk" aria-label="Back">←</button><h1 style="font-size:24px;margin:8px 0">Backup</h1><span style="width:40px"></span></div>'+
+ '<div class="pane"><h4>Export</h4>Save all entries as a JSON file or copy them as text.<div style="height:10px"></div><div class="row"><button class="btn sm" id="cp">Copy backup</button><button class="btn sm" id="ex">Download .json</button></div></div>'+
+ '<div class="pane"><h4>Restore</h4>Import a backup file or paste backup text below. Existing entries with the same id are updated.<div style="height:10px"></div><button class="btn sm" id="im">Import .json</button><input id="fl" type="file" accept="application/json,.json" class="hid"><textarea id="rs" rows="5" placeholder="Paste backup here" style="margin:10px 0"></textarea><button class="btn pri" id="ri">Restore text</button></div>'+
+ '<div class="pane"><h4>Theme</h4><div class="chips" id="th"><button type="button" data-v="auto" class="'+(th==="auto"?"on":"")+'">Auto</button><button type="button" data-v="dark" class="'+(th==="dark"?"on":"")+'">Dark</button><button type="button" data-v="light" class="'+(th==="light"?"on":"")+'">Light</button></div></div>'+
+ '<div class="pane"><h4>Privacy</h4>Everything stays on this device. No account, no tracking.</div>',close);
+ $("bk").onclick=function(){close()};
+ function backupJson(){return JSON.stringify({app:"since",v:1,items:D})}
+ $("cp").onclick=function(){var t=backupJson();
   try{navigator.clipboard.writeText(t).then(function(){toast("Backup copied")},function(){fb(t)})}catch(x){fb(t)}};
  function fb(t){$("rs").value=t;$("rs").select();toast("Select and copy the text below")}
- $("ri").onclick=function(){try{var o=JSON.parse($("rs").value),it=o.items||o;if(!Array.isArray(it))throw 0;var c=0;
-  it.forEach(function(x){if(x&&x.id&&x.title&&/^\d{4}-\d\d-\d\d$/.test(x.date)){x.n=x.n||{f:"off",t:"08:00",every:30};var i=D.findIndex(function(y){return y.id===x.id});if(i>-1)D[i]=x;else D.push(x);c++}});
-  sv();toast(c+" restored")}catch(x){toast("That doesn’t look like a backup")}};
- $("th").onclick=function(ev){var b=ev.target.closest("button");if(!b)return;var v=b.dataset.v;if(v==="auto")document.documentElement.removeAttribute("data-theme");else document.documentElement.setAttribute("data-theme",v);try{localStorage.setItem("since.theme",v)}catch(x){}}}
+ $("ex").onclick=function(){try{var blob=new Blob([backupJson()],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");
+  var td=today();a.href=url;a.download="since-backup-"+td.y+"-"+pad2(td.m)+"-"+pad2(td.d)+".json";document.body.appendChild(a);a.click();a.remove();
+  setTimeout(function(){URL.revokeObjectURL(url)},1000);toast("Backup downloaded")}catch(x){fb(backupJson())}};
+ $("im").onclick=function(){$("fl").click()};
+ $("fl").onchange=function(){var f=this.files&&this.files[0];if(!f)return;var r=new FileReader();r.onload=function(){restoreText(String(r.result||""))};r.readAsText(f);this.value=""};
+ $("ri").onclick=function(){restoreText($("rs").value)};
+ $("th").onclick=function(ev){var b=ev.target.closest("button");if(!b)return;var v=b.dataset.v;setTheme(v);[].forEach.call($("th").children,function(x){x.className=x.dataset.v===v?"on":""})}}
 
 function LN(){return window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.LocalNotifications}
+function AppPlugin(){return window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.App}
 function askPerm(){var l=LN();
  if(l){l.requestPermissions().then(function(r){toast(r.display==="granted"?"Notifications allowed":"Permission denied");
   try{if(l.checkExactNotificationSetting)l.checkExactNotificationSetting().then(function(x){if(x.exact_alarm!=="granted"&&l.changeExactNotificationSetting)l.changeExactNotificationSetting()})}catch(x){}
   resched()});return}
  try{Notification.requestPermission().then(function(r){toast(r==="granted"?"Notifications allowed":"Permission "+r)})}catch(x){toast("Not supported here")}}
+
 function occ(e,max){var out=[],now=new Date(),t=e.n.t.split(":"),a=P(e.date),wd=new Date(a.y,a.m-1,a.d).getDay();
  for(var i=0;i<800&&out.length<max;i++){var d=new Date(now.getFullYear(),now.getMonth(),now.getDate()+i,+t[0],+t[1]);
   if(d<=now)continue;var b={y:d.getFullYear(),m:d.getMonth()+1,d:d.getDate()},days=Math.round((utc(b)-utc(a))/864e5),ok=false,f=e.n.f;
   if(days<=0)continue;
   if(f==="daily")ok=true;else if(f==="weekly")ok=d.getDay()===wd;
   else if(f==="monthly")ok=b.d===Math.min(a.d,dim(b.y,b.m));else ok=days%e.n.every===0;
-  if(ok)out.push({at:d,days:days})}return out}
+  if(ok)out.push({at:d,days:days,e:e})}return out}
+
 async function resched(){var l=LN();if(!l)return;
- try{var p=await l.checkPermissions();if(p.display!=="granted")return;
-  var pe=await l.getPending();if(pe.notifications.length)await l.cancel({notifications:pe.notifications});
-  var list=[],id=1;
-  D.forEach(function(e){if(!e.n||e.n.f==="off")return;
-   occ(e,30).forEach(function(o){if(id>450)return;list.push({id:id++,title:e.icon+" "+e.title,body:"It\u2019s been "+n(o.days)+" day"+(o.days===1?"":"s")+" since "+e.title+"!",schedule:{at:o.at,allowWhileIdle:true}})})});
-  if(list.length)await l.schedule({notifications:list})}catch(x){}}
-function due(){if(typeof Notification==="undefined"||Notification.permission!=="granted")return;
+ if(_rsBusy){_rsAgain=true;return}
+ _rsBusy=true;
+ try{
+  var p=await l.checkPermissions();
+  if(p.display==="granted"){
+   var pe=await l.getPending();
+   if(pe.notifications&&pe.notifications.length){await l.cancel({notifications:pe.notifications.map(function(x){return{id:x.id}})})}
+   var all=[];
+   D.forEach(function(e){if(!e.n||e.n.f==="off")return;occ(e,30).forEach(function(o){all.push(o)})});
+   all.sort(function(a,b){return a.at.getTime()-b.at.getTime()});
+   var list=all.slice(0,450).map(function(o,idx){return{id:idx+1,title:o.e.icon+" "+o.e.title,body:"It\u2019s been "+n(o.days)+" day"+(o.days===1?"":"s")+" since "+o.e.title+"!",schedule:{at:o.at,allowWhileIdle:true}}});
+   if(list.length)await l.schedule({notifications:list});
+  }
+ }catch(x){}
+ finally{_rsBusy=false;if(_rsAgain){_rsAgain=false;resched()}}}
+
+function due(){if(LN()||typeof Notification==="undefined"||Notification.permission!=="granted")return;
  var now=new Date(),ch=false;
  D.forEach(function(e){var f=e.n&&e.n.f;if(!f||f==="off")return;
   var t=e.n.t.split(":"),slot=new Date(now.getFullYear(),now.getMonth(),now.getDate(),+t[0],+t[1]).getTime();
   if(now.getTime()<slot||(e.last||0)>=slot)return;
   var a=P(e.date),b=today(),days=Math.round((utc(b)-utc(a))/864e5),ok=false;
+  if(days<=0)return;
   if(f==="daily")ok=true;
   else if(f==="weekly")ok=new Date(a.y,a.m-1,a.d).getDay()===now.getDay();
   else if(f==="monthly")ok=b.d===Math.min(a.d,dim(b.y,b.m));
-  else ok=days>0&&days%e.n.every===0;
+  else ok=days%e.n.every===0;
   e.last=slot;ch=true;
-  if(ok&&days>=0){try{new Notification(e.icon+" "+e.title,{body:"It’s been "+n(days)+" day"+(days===1?"":"s")+" since "+e.title+"!"})}catch(x){}}});
+  if(ok){try{new Notification(e.icon+" "+e.title,{body:"It’s been "+n(days)+" day"+(days===1?"":"s")+" since "+e.title+"!"})}catch(x){}}});
  if(ch)sv()}
-ld();try{var th=localStorage.getItem("since.theme");if(th&&th!=="auto")document.documentElement.setAttribute("data-theme",th)}catch(x){}
+
+ld();
+var initTh=getTheme();if(initTh!=="auto")document.documentElement.setAttribute("data-theme",initTh);
+var appPl=AppPlugin();
+if(appPl&&appPl.addListener){try{appPl.addListener("backButton",function(){if(backFn){backFn()}else if(appPl.exitApp){appPl.exitApp()}})}catch(x){}}
+
 $("q").oninput=render;
 $("sort").onchange=function(){sort=this.value;try{localStorage.setItem("since.sort",sort)}catch(x){}render()};
+$("catbar").onclick=function(ev){var b=ev.target.closest("button");if(!b)return;activeCat=b.dataset.c;render()};
 $("fab").onclick=function(){form()};
 $("more").onclick=settings;
 $("list").onclick=function(ev){var c=ev.target.closest(".card");if(c)detail(c.dataset.id)};
