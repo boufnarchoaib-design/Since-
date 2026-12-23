@@ -1,8 +1,0 @@
-{
-  "appId": "com.since.timetracker",
-  "appName": "Since",
-  "webDir": "www",
-  "backgroundColor": "#0a0a0c",
-  "android": { "backgroundColor": "#0a0a0c" },
-  "plugins": { "LocalNotifications": { "iconColor": "#B9A7FF" } }
-}
