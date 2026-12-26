@@ -23,6 +23,12 @@ data class DateDiff(
     val future: Boolean
 )
 
+/**
+ * Whole days plus the running clock within the current day: time used since midnight for past
+ * dates, time left until midnight for future ones. A future date is reached when both hit zero.
+ */
+data class TimeParts(val days: Int, val clockMillis: Long, val future: Boolean)
+
 data class AnniversaryInfo(
     val date: Ymd,
     val daysLeft: Int,
@@ -142,6 +148,39 @@ object DateMath {
         } else {
             diff.totalDays * 24L + hour
         }
+    }
+
+    /** Local midnight at the start of [ymd]. */
+    fun startOfDay(ymd: Ymd): Long = GregorianCalendar(ymd.y, ymd.m - 1, ymd.d).timeInMillis
+
+    fun nextMidnight(now: Calendar = Calendar.getInstance()): Long =
+        GregorianCalendar(
+            now.get(Calendar.YEAR),
+            now.get(Calendar.MONTH),
+            now.get(Calendar.DAY_OF_MONTH) + 1
+        ).timeInMillis
+
+    fun timeParts(iso: String, now: Calendar = Calendar.getInstance()): TimeParts {
+        val today = Ymd(
+            now.get(Calendar.YEAR),
+            now.get(Calendar.MONTH) + 1,
+            now.get(Calendar.DAY_OF_MONTH)
+        )
+        val diff = calc(iso, today)
+        return if (diff.future) {
+            // Today is already partly used up, so only the days after it count in full
+            TimeParts(diff.totalDays - 1, nextMidnight(now) - now.timeInMillis, future = true)
+        } else {
+            TimeParts(diff.totalDays, now.timeInMillis - startOfDay(today), future = false)
+        }
+    }
+
+    /** How much of the wait between adding a date and reaching it has passed, from 0 to 1. */
+    fun countdownProgress(createdMillis: Long, iso: String, nowMillis: Long): Float {
+        val target = startOfDay(parse(iso))
+        if (nowMillis >= target) return 1f
+        if (createdMillis >= nowMillis) return 0f
+        return ((nowMillis - createdMillis).toDouble() / (target - createdMillis)).toFloat()
     }
 
     fun nextAnniversary(iso: String, onDay: Ymd = today()): AnniversaryInfo {

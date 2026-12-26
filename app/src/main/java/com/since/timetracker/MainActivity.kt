@@ -44,6 +44,7 @@ import com.since.timetracker.data.PhotoItem
 import com.since.timetracker.data.SortMode
 import com.since.timetracker.data.ThemeMode
 import com.since.timetracker.debug.DebugTools
+import com.since.timetracker.lockscreen.LockScreenUpdater
 import com.since.timetracker.notifications.ReminderScheduler
 import com.since.timetracker.ui.DetailScreen
 import com.since.timetracker.ui.FormScreen
@@ -115,6 +116,7 @@ class MainActivity : FragmentActivity() {
     private var themeMode by mutableStateOf(ThemeMode.AUTO)
     private var counterMode by mutableStateOf(CounterDisplayMode.DAYS)
     private var appLock by mutableStateOf(AppLockConfig())
+    private var lockNotification by mutableStateOf(false)
     private var isUnlocked by mutableStateOf(true)
     private var currentScreen by mutableStateOf<Screen>(Screen.Home)
     private var toastMessage by mutableStateOf<String?>(null)
@@ -147,6 +149,7 @@ class MainActivity : FragmentActivity() {
             // Results arrive before onResume, which clears suppressNextRelock, so wait until after it
             window.decorView.post { maybeRequestExactAlarm() }
             ReminderScheduler.rescheduleAsync(this, moments)
+            LockScreenUpdater.refresh(this)
         }
     }
 
@@ -207,6 +210,7 @@ class MainActivity : FragmentActivity() {
         themeMode = repo.loadTheme()
         counterMode = repo.loadCounterMode()
         appLock = repo.loadAppLock()
+        lockNotification = repo.loadLockNotification()
         isUnlocked = !appLock.enabled || lockSession.unlocked
         unlockedStopAt = lockSession.unlockedStopAt
         lockSession.unlocked = false
@@ -218,7 +222,7 @@ class MainActivity : FragmentActivity() {
         }
 
         ReminderScheduler.rescheduleAsync(this, moments)
-        SinceWidgetProvider.updateAll(this)
+        refreshWidgets()
         AppUpdater.schedule(this)
         AppUpdater.knownUpdate(this)?.let {
             updateStatus = "Version $it is available"
@@ -322,6 +326,9 @@ class MainActivity : FragmentActivity() {
                                                     }
                                                 )
                                             },
+                                            lockNotification = lockNotification,
+                                            onToggleLockScreen = { toggleLockScreen(moment) },
+                                            onLockNotificationChange = ::updateLockNotification,
                                             onEdit = { currentScreen = Screen.Form(moment.id) },
                                             onOpenNotifications = { currentScreen = Screen.Notifications(moment.id) },
                                             onAddCustomMilestone = { days ->
@@ -491,6 +498,9 @@ class MainActivity : FragmentActivity() {
                                     onToggleHideNotifDetails = { hide ->
                                         updateAppLock(appLock.copy(hideNotifDetails = hide))
                                     },
+                                    lockScreenDates = moments.filter { it.lockScreen },
+                                    lockNotification = lockNotification,
+                                    onLockNotificationChange = ::updateLockNotification,
                                     onChangePin = {
                                         currentScreen = Screen.SetupPin(enableAfter = appLock.enabled)
                                     },
@@ -691,7 +701,7 @@ class MainActivity : FragmentActivity() {
         appLock = next
         repo.saveAppLock(next)
         ReminderScheduler.rescheduleAsync(this, moments)
-        SinceWidgetProvider.updateAll(this)
+        refreshWidgets()
     }
 
     private fun updateMoments(next: List<Moment>) {
@@ -700,7 +710,30 @@ class MainActivity : FragmentActivity() {
         moments = next
         repo.saveMoments(next)
         if (remindersChanged) ReminderScheduler.rescheduleAsync(this, next)
+        refreshWidgets()
+    }
+
+    private fun refreshWidgets() {
         SinceWidgetProvider.updateAll(this)
+        LockScreenUpdater.refresh(this)
+    }
+
+    private fun toggleLockScreen(moment: Moment) {
+        val max = LockScreenUpdater.MAX_DATES
+        if (!moment.lockScreen && moments.count { it.lockScreen } >= max) {
+            showToast("Only $max dates fit. Turn another one off first")
+            return
+        }
+        updateMoments(
+            moments.map { if (it.id == moment.id) it.copy(lockScreen = !it.lockScreen) else it }
+        )
+    }
+
+    private fun updateLockNotification(enabled: Boolean) {
+        lockNotification = enabled
+        repo.saveLockNotification(enabled)
+        LockScreenUpdater.refresh(this)
+        if (enabled) requestNotificationPermissions()
     }
 
     private fun reminderInputs(m: Moment) = listOf(m.id, m.title, m.icon, m.date, m.notif)

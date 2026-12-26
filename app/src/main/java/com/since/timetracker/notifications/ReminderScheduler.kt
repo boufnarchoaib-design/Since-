@@ -29,11 +29,14 @@ import java.util.concurrent.atomic.AtomicInteger
 data class ScheduledOccurrence(
     val atMillis: Long,
     val title: String,
-    val body: String
+    val body: String,
+    val channelId: String = ReminderScheduler.CHANNEL_ID
 )
 
 object ReminderScheduler {
     const val CHANNEL_ID = "since_reminders"
+    const val COUNTDOWN_CHANNEL_ID = "since_countdowns"
+    const val EXTRA_CHANNEL = "channel"
     const val EXTRA_NOTIF_ID = "notif_id"
     const val EXTRA_TITLE = "title"
     const val EXTRA_BODY = "body"
@@ -59,6 +62,15 @@ object ReminderScheduler {
                 }
                 manager.createNotificationChannel(channel)
             }
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    COUNTDOWN_CHANNEL_ID,
+                    "Countdown finished",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Alerts you the moment a countdown reaches zero"
+                }
+            )
         }
     }
 
@@ -169,6 +181,18 @@ object ReminderScheduler {
                     computeMilestoneOccurrences(moment, nowMillis, hideDetails)
                 )
             }
+            // 3. Countdown reaching zero
+            val zeroAt = DateMath.startOfDay(DateMath.parse(moment.date))
+            if (moment.notif.countdownAlert && zeroAt > nowMillis) {
+                candidates.add(
+                    ScheduledOccurrence(
+                        zeroAt,
+                        if (hideDetails) "Since" else "🎉 ${moment.icon} ${moment.title}",
+                        if (hideDetails) "A countdown reached zero" else "Countdown finished. The day is here!",
+                        COUNTDOWN_CHANNEL_ID
+                    )
+                )
+            }
         }
 
         candidates.sortBy { it.atMillis }
@@ -184,6 +208,7 @@ object ReminderScheduler {
                 putExtra(EXTRA_NOTIF_ID, requestCode)
                 putExtra(EXTRA_TITLE, occ.title)
                 putExtra(EXTRA_BODY, occ.body)
+                putExtra(EXTRA_CHANNEL, occ.channelId)
             }
             val pi = PendingIntent.getBroadcast(
                 context,

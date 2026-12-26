@@ -85,7 +85,8 @@ data class NotifConfig(
     val everyDays: Int = 30,
     val customMessage: String = "",
     val milestoneAlerts: Boolean = true,
-    val customMilestones: List<Int> = emptyList()
+    val customMilestones: List<Int> = emptyList(),
+    val countdownAlert: Boolean = true
 ) {
     fun summary(): String {
         val recurring = if (frequency == NotifFrequency.OFF) {
@@ -142,7 +143,8 @@ data class Moment(
     val notif: NotifConfig = NotifConfig(),
     val last: Long = 0L,
     val journal: List<JournalNote> = emptyList(),
-    val photos: List<PhotoItem> = emptyList()
+    val photos: List<PhotoItem> = emptyList(),
+    val lockScreen: Boolean = false
 )
 
 fun newMomentId(): String = UUID.randomUUID().toString().replace("-", "").take(12)
