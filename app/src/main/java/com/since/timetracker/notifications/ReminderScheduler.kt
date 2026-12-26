@@ -142,7 +142,8 @@ object ReminderScheduler {
         ensureChannel(context)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val prefs = context.getSharedPreferences(PREFS_ALARMS, Context.MODE_PRIVATE)
-        val hideDetails = try {
+        val hidePrivate = MomentRepository(context).loadPrivacy().hideInNotifications
+        val hideAll = try {
             val lock = MomentRepository(context).loadAppLock()
             lock.enabled && lock.hideNotifDetails
         } catch (_: Exception) {
@@ -169,6 +170,7 @@ object ReminderScheduler {
         val candidates = mutableListOf<ScheduledOccurrence>()
 
         for (moment in moments) {
+            val hideDetails = hideAll || (moment.isPrivate && hidePrivate)
             // 1. Recurring reminders
             if (moment.notif.frequency != NotifFrequency.OFF) {
                 candidates.addAll(

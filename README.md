@@ -25,7 +25,9 @@
 - **Home screen widget** for pinned dates
 - **Lock screen widget** for up to three dates, or an ongoing notification on phones without lock screen widgets
 - **Share cards** as an image or text
-- **App lock** with a PIN or fingerprint
+- **App lock** with a PIN or fingerprint, and security questions for a forgotten PIN
+- **Private dates** that stay off the widget, the lock screen and notifications
+- **Settings file** to share your theme, sorting and reminder settings
 - **Backup and restore** to a file you keep
 
 No account and no tracking. Your dates stay on your phone; the app only goes online to check for updates.

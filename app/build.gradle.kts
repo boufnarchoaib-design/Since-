@@ -21,8 +21,8 @@ android {
         applicationId = "com.since.timetracker"
         minSdk = 24
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.3.0"
+        versionCode = 6
+        versionName = "1.4.0"
     }
 
     signingConfigs {
@@ -94,4 +94,6 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")
+    // Android's own org.json is only a stub in unit tests
+    testImplementation("org.json:json:20240303")
 }
