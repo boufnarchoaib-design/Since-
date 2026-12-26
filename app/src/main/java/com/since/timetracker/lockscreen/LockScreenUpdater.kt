@@ -22,7 +22,7 @@ import androidx.core.content.ContextCompat
 import com.since.timetracker.MainActivity
 import com.since.timetracker.R
 import com.since.timetracker.data.DateMath
-import com.since.timetracker.data.Moment
+import com.since.timetracker.data.LockRow
 import com.since.timetracker.data.MomentRepository
 import com.since.timetracker.widget.SinceWidgetProvider
 
@@ -62,79 +62,77 @@ object LockScreenUpdater {
         val repo = MomentRepository(context)
         val lock = repo.loadAppLock()
         val hideDetails = lock.enabled && lock.hideNotifDetails
+        val display = repo.loadDisplay()
         val hidePrivate = repo.loadPrivacy().hideOnLockScreen
         val chosen = repo.loadMoments()
             .filter { it.lockScreen && !(it.isPrivate && hidePrivate) }
             .take(MAX_DATES)
+            .map { display.lockRow(it, hideDetails) }
         val notified = if (repo.loadLockNotification()) chosen else emptyList()
 
         val manager = AppWidgetManager.getInstance(context)
         val widgetIds = manager.getAppWidgetIds(ComponentName(context, LockWidgetProvider::class.java))
         if (widgetIds.isNotEmpty()) {
-            manager.updateAppWidget(widgetIds, widgetViews(context, chosen, hideDetails))
+            manager.updateAppWidget(widgetIds, widgetViews(context, chosen))
         }
-        updateNotifications(context, notified, hideDetails)
+        updateNotifications(context, notified)
         scheduleNewDay(context, needed = notified.isNotEmpty() || (widgetIds.isNotEmpty() && chosen.isNotEmpty()))
     }
 
-    private fun widgetViews(context: Context, chosen: List<Moment>, hideDetails: Boolean): RemoteViews {
+    private fun widgetViews(context: Context, chosen: List<LockRow>): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_lock)
         views.setOnClickPendingIntent(R.id.lock_root, openApp(context))
         views.setViewVisibility(R.id.lock_empty, if (chosen.isEmpty()) View.VISIBLE else View.GONE)
         views.removeAllViews(R.id.lock_rows)
-        for (moment in chosen) {
-            views.addView(R.id.lock_rows, rowViews(context, R.layout.widget_lock_row, moment, hideDetails))
+        for (content in chosen) {
+            views.addView(R.id.lock_rows, rowViews(context, R.layout.widget_lock_row, content))
         }
         return views
     }
 
     /** The clock ticks by itself, so a row only has to be rebuilt when the day changes. */
-    private fun rowViews(context: Context, layout: Int, moment: Moment, hideDetails: Boolean): RemoteViews {
-        val time = DateMath.timeParts(moment.date)
-        val isToday = !time.future && time.days == 0
+    private fun rowViews(context: Context, layout: Int, content: LockRow): RemoteViews {
         val row = RemoteViews(context.packageName, layout)
-        row.setTextViewText(R.id.lock_title, displayTitle(moment, hideDetails))
-        row.setTextViewText(
-            R.id.lock_days,
-            when {
-                isToday -> "Today"
-                time.days == 0 -> ""
-                else -> "${DateMath.formatNumber(time.days)}d"
-            }
-        )
-        row.setTextViewText(R.id.lock_label, if (time.future) "left" else "ago")
-        row.setViewVisibility(R.id.lock_label, if (isToday) View.GONE else View.VISIBLE)
-        row.setViewVisibility(R.id.lock_clock, if (isToday) View.GONE else View.VISIBLE)
-        val now = SystemClock.elapsedRealtime()
-        row.setChronometerCountDown(R.id.lock_clock, time.future)
-        row.setChronometer(
-            R.id.lock_clock,
-            if (time.future) now + time.clockMillis else now - time.clockMillis,
-            null,
-            !isToday
-        )
+        setTextOrHide(row, R.id.lock_title, content.title)
+        setTextOrHide(row, R.id.lock_date, content.date)
+        setTextOrHide(row, R.id.lock_days, content.count)
+        setTextOrHide(row, R.id.lock_label, content.label)
+        val clock = content.clock
+        row.setViewVisibility(R.id.lock_clock, if (clock == null) View.GONE else View.VISIBLE)
+        if (clock != null) {
+            val now = SystemClock.elapsedRealtime()
+            row.setChronometerCountDown(R.id.lock_clock, clock.future)
+            row.setChronometer(
+                R.id.lock_clock,
+                if (clock.future) now + clock.clockMillis else now - clock.clockMillis,
+                null,
+                true
+            )
+        }
         return row
     }
 
-    private fun displayTitle(moment: Moment, hideDetails: Boolean) =
-        if (hideDetails) "Saved date" else "${moment.icon} ${moment.title}"
+    private fun setTextOrHide(row: RemoteViews, id: Int, text: String) {
+        row.setTextViewText(id, text)
+        row.setViewVisibility(id, if (text.isEmpty()) View.GONE else View.VISIBLE)
+    }
 
-    private fun updateNotifications(context: Context, moments: List<Moment>, hideDetails: Boolean) {
+    private fun updateNotifications(context: Context, rows: List<LockRow>) {
         val manager = NotificationManagerCompat.from(context)
-        for (slot in moments.size until MAX_DATES) manager.cancel(FIRST_NOTIFICATION_ID + slot)
-        if (moments.isEmpty()) return
+        for (slot in rows.size until MAX_DATES) manager.cancel(FIRST_NOTIFICATION_ID + slot)
+        if (rows.isEmpty()) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) return
 
         ensureChannel(context)
-        moments.forEachIndexed { slot, moment ->
-            val row = rowViews(context, R.layout.notification_lock_row, moment, hideDetails)
+        rows.forEachIndexed { slot, content ->
+            val row = rowViews(context, R.layout.notification_lock_row, content)
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_since)
                 .setColor(Color.parseColor("#B9A7FF"))
-                .setContentTitle(displayTitle(moment, hideDetails))
+                .setContentTitle(content.title)
                 .setStyle(NotificationCompat.DecoratedCustomViewStyle())
                 .setCustomContentView(row)
                 .setContentIntent(openApp(context))
