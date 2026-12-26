@@ -4,6 +4,7 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,13 +33,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,7 +58,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -65,12 +74,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.since.timetracker.R
+import com.since.timetracker.data.AppLockConfig
 import com.since.timetracker.data.CATEGORIES
+import com.since.timetracker.data.CounterDisplayMode
 import com.since.timetracker.data.DateMath
 import com.since.timetracker.data.EMOJIS
+import com.since.timetracker.data.MediaStorage
 import com.since.timetracker.data.Moment
 import com.since.timetracker.data.NotifConfig
 import com.since.timetracker.data.NotifFrequency
+import com.since.timetracker.data.PhotoItem
 import com.since.timetracker.data.SortMode
 import com.since.timetracker.data.ThemeMode
 import com.since.timetracker.data.Ymd
@@ -128,6 +143,7 @@ private fun SinceIconButton(
 @Composable
 private fun SincePane(
     title: String,
+    trailing: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     val c = SinceTheme.colors
@@ -140,14 +156,22 @@ private fun SincePane(
             .border(1.dp, c.border, RoundedCornerShape(20.dp))
             .padding(16.dp)
     ) {
-        Text(
-            text = title.uppercase(Locale.getDefault()),
-            color = c.muted,
-            fontSize = 11.sp,
-            letterSpacing = 1.4.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(bottom = 8.dp)
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title.uppercase(Locale.getDefault()),
+                color = c.muted,
+                fontSize = 11.sp,
+                letterSpacing = 1.4.sp,
+                fontWeight = FontWeight.Medium
+            )
+            if (trailing != null) trailing()
+        }
         content()
     }
 }
@@ -204,6 +228,42 @@ private fun sinceTextFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedPlaceholderColor = SinceTheme.colors.muted,
     unfocusedPlaceholderColor = SinceTheme.colors.muted
 )
+
+@Composable
+private fun SinceSwitchRow(
+    title: String,
+    subtitle: String? = null,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val c = SinceTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(text = title, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            if (subtitle != null) {
+                Text(text = subtitle, color = c.muted, fontSize = 12.sp, lineHeight = 16.sp)
+            }
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color(0xFF0A0A0C),
+                checkedTrackColor = c.accent,
+                uncheckedThumbColor = c.muted,
+                uncheckedTrackColor = c.bg2,
+                uncheckedBorderColor = c.border
+            )
+        )
+    }
+}
 
 @Composable
 private fun Chip(
@@ -523,17 +583,34 @@ private fun MomentCard(moment: Moment, onClick: () -> Unit) {
 @Composable
 fun DetailScreen(
     moment: Moment,
+    counterMode: CounterDisplayMode,
+    onCycleCounterMode: () -> Unit,
     onBack: () -> Unit,
-    onShare: () -> Unit,
+    onShareText: () -> Unit,
+    onShareCard: () -> Unit,
     onTogglePin: () -> Unit,
     onEdit: () -> Unit,
     onOpenNotifications: () -> Unit,
+    onAddCustomMilestone: (Int) -> Unit,
+    onRemoveCustomMilestone: (Int) -> Unit,
+    onAddPhoto: () -> Unit,
+    onDeletePhoto: (PhotoItem) -> Unit,
+    onAddNote: (String) -> Unit,
+    onDeleteNote: (String) -> Unit,
     onDelete: () -> Unit
 ) {
     BackHandler(onBack = onBack)
     val c = SinceTheme.colors
+    val context = LocalContext.current
+
     var secondTick by remember { mutableIntStateOf(0) }
     var confirmDelete by remember(moment.id) { mutableStateOf(false) }
+    var showShareDialog by remember { mutableStateOf(false) }
+    var showMilestoneDialog by remember { mutableStateOf(false) }
+    var milestoneInput by remember { mutableStateOf("") }
+    var showNoteDialog by remember { mutableStateOf(false) }
+    var noteInput by remember { mutableStateOf("") }
+    var viewingPhoto by remember { mutableStateOf<PhotoItem?>(null) }
 
     LaunchedEffect(moment.id) {
         while (true) {
@@ -543,9 +620,25 @@ fun DetailScreen(
     }
 
     val diff = remember(moment.date, secondTick / 60) { DateMath.calc(moment.date) }
-    val clockText = remember(diff.future, secondTick) { DateMath.liveClockText(diff.future) }
+    val hours = remember(moment.date, secondTick / 60) { DateMath.elapsedHours(moment.date) }
+    val timeOnly = remember(diff.future, secondTick) { DateMath.timeOnlyClockText(diff.future) }
     val ann = remember(moment.date, secondTick / 60) { DateMath.nextAnniversary(moment.date) }
-    val milestones = remember(moment.date, secondTick / 60) { DateMath.milestones(moment.date) }
+    val milestones = remember(moment.date, moment.notif.customMilestones, secondTick / 60) {
+        DateMath.milestones(moment.date, moment.notif.customMilestones)
+    }
+
+    val heroText = when (counterMode) {
+        CounterDisplayMode.YMD -> DateMath.compactBreakdown(diff)
+        CounterDisplayMode.DAYS -> DateMath.formatNumber(diff.totalDays)
+        CounterDisplayMode.WEEKS -> DateMath.formatNumber(diff.weeks)
+        CounterDisplayMode.HOURS -> DateMath.formatNumber(hours)
+    }
+    val heroUnit = when (counterMode) {
+        CounterDisplayMode.YMD -> if (diff.future) "UNTIL" else "ELAPSED"
+        CounterDisplayMode.DAYS -> if (diff.future) "DAYS UNTIL" else "DAYS SINCE"
+        CounterDisplayMode.WEEKS -> if (diff.future) "WEEKS UNTIL" else "WEEKS SINCE"
+        CounterDisplayMode.HOURS -> if (diff.future) "HOURS UNTIL" else "HOURS SINCE"
+    }
 
     Column(
         modifier = Modifier
@@ -564,7 +657,7 @@ fun DetailScreen(
         ) {
             SinceIconButton(label = "←", onClick = onBack)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SinceIconButton(label = "↗", onClick = onShare)
+                SinceIconButton(label = "↗", onClick = { showShareDialog = true })
                 SinceIconButton(label = if (moment.pinned) "📌" else "📍", onClick = onTogglePin)
                 SinceIconButton(label = "✎", onClick = onEdit)
             }
@@ -599,27 +692,48 @@ fun DetailScreen(
                 color = c.muted,
                 fontSize = 15.sp
             )
-            Spacer(Modifier.height(14.dp))
-            Text(
-                text = DateMath.formatNumber(diff.totalDays),
-                fontSize = 68.sp,
-                fontWeight = FontWeight.ExtraLight,
-                letterSpacing = (-2).sp,
-                style = TextStyle(
-                    brush = Brush.linearGradient(listOf(c.accent, c.accent2)),
-                    fontFeatureSettings = "tnum"
+            Spacer(Modifier.height(12.dp))
+
+            // Tappable counter to cycle between Y/M/D, Total Days, Weeks, Hours
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable(onClick = onCycleCounterMode)
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = heroText,
+                    fontSize = when {
+                        counterMode == CounterDisplayMode.YMD -> 44.sp
+                        heroText.length > 6 -> 48.sp
+                        else -> 64.sp
+                    },
+                    fontWeight = FontWeight.ExtraLight,
+                    letterSpacing = (-1.5).sp,
+                    textAlign = TextAlign.Center,
+                    style = TextStyle(
+                        brush = Brush.linearGradient(listOf(c.accent, c.accent2)),
+                        fontFeatureSettings = "tnum"
+                    )
                 )
-            )
-            Text(
-                text = clockText,
-                color = c.muted,
-                fontSize = 14.sp,
-                letterSpacing = 2.sp,
-                style = TextStyle(fontFeatureSettings = "tnum")
-            )
+                Text(
+                    text = "$timeOnly · $heroUnit",
+                    color = c.muted,
+                    fontSize = 13.sp,
+                    letterSpacing = 1.8.sp,
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Tap counter to switch view",
+                    color = c.muted.copy(alpha = 0.7f),
+                    fontSize = 11.sp
+                )
+            }
         }
 
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(20.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -656,7 +770,7 @@ fun DetailScreen(
             }
         }
 
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(18.dp))
 
         SincePane(title = "Original date") {
             Text(
@@ -676,7 +790,21 @@ fun DetailScreen(
             Text(text = annText, color = c.text, fontSize = 14.sp)
         }
 
-        SincePane(title = "Upcoming milestones") {
+        SincePane(
+            title = "Milestones",
+            trailing = {
+                Text(
+                    text = "+ Custom",
+                    color = c.accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.clickable {
+                        milestoneInput = ""
+                        showMilestoneDialog = true
+                    }
+                )
+            }
+        ) {
             milestones.forEachIndexed { idx, m ->
                 Row(
                     modifier = Modifier
@@ -685,18 +813,50 @@ fun DetailScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "${DateMath.formatNumber(m.days)} days",
-                        color = c.text,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = "${DateMath.formatDate(m.date)} · ${if (m.daysLeft == 0) "Today 🎉" else "in ${DateMath.plural(m.daysLeft, "day")}"}",
-                        color = c.muted,
-                        fontSize = 12.sp,
-                        textAlign = TextAlign.End
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "${DateMath.formatNumber(m.days)} days",
+                            color = c.text,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        if (m.isCustom) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "custom",
+                                color = c.accent,
+                                fontSize = 10.sp,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(c.accent.copy(alpha = 0.14f))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val whenText = when {
+                            m.daysLeft == 0 -> "Today 🎉"
+                            m.daysLeft < 0 -> "${DateMath.plural(-m.daysLeft, "day")} ago"
+                            else -> "in ${DateMath.plural(m.daysLeft, "day")}"
+                        }
+                        Text(
+                            text = "${DateMath.formatDate(m.date)} · $whenText",
+                            color = c.muted,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.End
+                        )
+                        if (m.isCustom) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "×",
+                                color = c.danger,
+                                fontSize = 16.sp,
+                                modifier = Modifier
+                                    .clickable { onRemoveCustomMilestone(m.days) }
+                                    .padding(horizontal = 4.dp)
+                            )
+                        }
+                    }
                 }
                 if (idx < milestones.lastIndex) {
                     HorizontalDivider(color = c.border)
@@ -707,6 +867,121 @@ fun DetailScreen(
         if (moment.description.isNotBlank()) {
             SincePane(title = "Story") {
                 Text(text = moment.description, color = c.text, fontSize = 14.sp, lineHeight = 22.sp)
+            }
+        }
+
+        // Photos pane
+        SincePane(
+            title = "Photos",
+            trailing = {
+                Text(
+                    text = "+ Add photo",
+                    color = c.accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.clickable(onClick = onAddPhoto)
+                )
+            }
+        ) {
+            if (moment.photos.isEmpty()) {
+                Text(
+                    text = "No photos yet. Attach a memory to keep with this date.",
+                    color = c.muted,
+                    fontSize = 13.sp
+                )
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    moment.photos.forEach { photo ->
+                        val bmp = remember(photo.fileName) {
+                            MediaStorage.loadBitmap(context, photo.fileName, 400)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(92.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(c.bg2)
+                                .border(1.dp, c.border, RoundedCornerShape(16.dp))
+                                .clickable { viewingPhoto = photo }
+                        ) {
+                            if (bmp != null) {
+                                Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = "Moment photo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Text(
+                                    "🖼",
+                                    fontSize = 24.sp,
+                                    modifier = Modifier.align(Alignment.Center)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Timestamped journal notes pane
+        SincePane(
+            title = "Journal notes",
+            trailing = {
+                Text(
+                    text = "+ Add note",
+                    color = c.accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.clickable {
+                        noteInput = ""
+                        showNoteDialog = true
+                    }
+                )
+            }
+        ) {
+            if (moment.journal.isEmpty()) {
+                Text(
+                    text = "Add timestamped notes as this memory grows.",
+                    color = c.muted,
+                    fontSize = 13.sp
+                )
+            } else {
+                moment.journal.sortedByDescending { it.timestamp }.forEachIndexed { idx, note ->
+                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = DateMath.formatTimestamp(note.timestamp),
+                                color = c.muted,
+                                fontSize = 11.sp
+                            )
+                            Text(
+                                text = "Delete",
+                                color = c.danger,
+                                fontSize = 11.sp,
+                                modifier = Modifier.clickable { onDeleteNote(note.id) }
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = note.text,
+                            color = c.text,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp
+                        )
+                    }
+                    if (idx < moment.journal.lastIndex) {
+                        HorizontalDivider(color = c.border)
+                    }
+                }
             }
         }
 
@@ -723,6 +998,178 @@ fun DetailScreen(
                 if (confirmDelete) onDelete() else confirmDelete = true
             }
         )
+    }
+
+    // Share options dialog
+    if (showShareDialog) {
+        AlertDialog(
+            onDismissRequest = { showShareDialog = false },
+            containerColor = c.bg2,
+            titleContentColor = c.text,
+            textContentColor = c.muted,
+            title = { Text("Share moment") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SinceButton(
+                        text = "Share styled card (image)",
+                        primary = true,
+                        compact = true,
+                        onClick = {
+                            showShareDialog = false
+                            onShareCard()
+                        }
+                    )
+                    SinceButton(
+                        text = "Share as text",
+                        compact = true,
+                        onClick = {
+                            showShareDialog = false
+                            onShareText()
+                        }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showShareDialog = false }) {
+                    Text("Close", color = c.muted)
+                }
+            }
+        )
+    }
+
+    // Add custom milestone dialog
+    if (showMilestoneDialog) {
+        AlertDialog(
+            onDismissRequest = { showMilestoneDialog = false },
+            containerColor = c.bg2,
+            titleContentColor = c.text,
+            title = { Text("Custom milestone") },
+            text = {
+                OutlinedTextField(
+                    value = milestoneInput,
+                    onValueChange = { v -> milestoneInput = v.filter { it.isDigit() }.take(6) },
+                    placeholder = { Text("e.g. 250 or 777 days") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    colors = sinceTextFieldColors(),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val days = milestoneInput.toIntOrNull()
+                        if (days != null && days in 1..100_000) {
+                            onAddCustomMilestone(days)
+                            showMilestoneDialog = false
+                        }
+                    }
+                ) {
+                    Text("Add", color = c.accent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMilestoneDialog = false }) {
+                    Text("Cancel", color = c.muted)
+                }
+            }
+        )
+    }
+
+    // Add journal note dialog
+    if (showNoteDialog) {
+        AlertDialog(
+            onDismissRequest = { showNoteDialog = false },
+            containerColor = c.bg2,
+            titleContentColor = c.text,
+            title = { Text("New journal note") },
+            text = {
+                OutlinedTextField(
+                    value = noteInput,
+                    onValueChange = { if (it.length <= 2000) noteInput = it },
+                    placeholder = { Text("Write a note for today...") },
+                    minLines = 3,
+                    colors = sinceTextFieldColors(),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val trimmed = noteInput.trim()
+                        if (trimmed.isNotEmpty()) {
+                            onAddNote(trimmed)
+                            showNoteDialog = false
+                        }
+                    }
+                ) {
+                    Text("Save", color = c.accent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNoteDialog = false }) {
+                    Text("Cancel", color = c.muted)
+                }
+            }
+        )
+    }
+
+    // Full-screen photo preview dialog
+    viewingPhoto?.let { photo ->
+        val fullBmp = remember(photo.fileName) {
+            MediaStorage.loadBitmap(context, photo.fileName, 1400)
+        }
+        Dialog(onDismissRequest = { viewingPhoto = null }) {
+            Column(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(c.bg2)
+                    .border(1.dp, c.border, RoundedCornerShape(24.dp))
+                    .padding(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                if (fullBmp != null) {
+                    Image(
+                        bitmap = fullBmp.asImageBitmap(),
+                        contentDescription = "Photo preview",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = DateMath.formatTimestamp(photo.addedAt),
+                    color = c.muted,
+                    fontSize = 12.sp
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SinceButton(
+                        text = "Delete",
+                        danger = true,
+                        compact = true,
+                        onClick = {
+                            onDeletePhoto(photo)
+                            viewingPhoto = null
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SinceButton(
+                        text = "Close",
+                        compact = true,
+                        onClick = { viewingPhoto = null },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -902,8 +1349,11 @@ fun FormScreen(
 @Composable
 fun NotificationScreen(
     moment: Moment,
+    appLock: AppLockConfig,
     onBack: () -> Unit,
     onRequestPermissions: () -> Unit,
+    onSendTest: (title: String, body: String, hideDetails: Boolean) -> Unit,
+    onHideDetailsChange: (Boolean) -> Unit,
     onSave: (NotifConfig) -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -913,6 +1363,24 @@ fun NotificationScreen(
     var frequency by remember(moment.id) { mutableStateOf(moment.notif.frequency) }
     var time by remember(moment.id) { mutableStateOf(moment.notif.time) }
     var everyText by remember(moment.id) { mutableStateOf(moment.notif.everyDays.toString()) }
+    var customMessage by remember(moment.id) { mutableStateOf(moment.notif.customMessage) }
+    var milestoneAlerts by remember(moment.id) { mutableStateOf(moment.notif.milestoneAlerts) }
+    var hideDetails by remember(appLock.hideNotifDetails) { mutableStateOf(appLock.hideNotifDetails) }
+
+    val diff = remember(moment.date) { DateMath.calc(moment.date) }
+    val previewTitleFull = "${moment.icon} ${moment.title}"
+    val previewBodyFull = NotifConfig(
+        frequency = frequency,
+        time = time,
+        everyDays = (everyText.toIntOrNull() ?: 30).coerceIn(1, 3650),
+        customMessage = customMessage,
+        milestoneAlerts = milestoneAlerts,
+        customMilestones = moment.notif.customMilestones
+    ).resolvedMessage(moment.title, maxOf(1, diff.totalDays))
+
+    val effectiveHide = appLock.enabled && hideDetails
+    val shownTitle = if (effectiveHide) "Since" else previewTitleFull
+    val shownBody = if (effectiveHide) "You have a reminder" else previewBodyFull
 
     fun openTimePicker() {
         val (h, m) = DateMath.parseTime(time)
@@ -954,7 +1422,78 @@ fun NotificationScreen(
         Spacer(Modifier.height(4.dp))
         Text(text = moment.title, color = c.muted, fontSize = 14.sp)
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(16.dp))
+
+        // Live Notification Preview Mock-up
+        SincePane(title = "Notification preview") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(c.bg2)
+                    .border(1.dp, c.border, RoundedCornerShape(18.dp))
+                    .padding(14.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(c.accent.copy(alpha = 0.2f))
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_stat_since),
+                        contentDescription = "Since icon",
+                        tint = c.accent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Since",
+                            color = c.muted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = time,
+                            color = c.muted,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = shownTitle,
+                        color = c.text,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = shownBody,
+                        color = c.text.copy(alpha = 0.85f),
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            SinceButton(
+                text = "Send test notification",
+                compact = true,
+                onClick = { onSendTest(previewTitleFull, previewBodyFull, effectiveHide) }
+            )
+        }
+
         Text("Frequency", color = c.muted, fontSize = 12.sp)
         Spacer(Modifier.height(6.dp))
         FlowRow(
@@ -1013,14 +1552,41 @@ fun NotificationScreen(
             Text(text = time, color = c.text, fontSize = 15.sp)
         }
 
-        Spacer(Modifier.height(18.dp))
-        SincePane(title = "How reminders work here") {
-            Text(
-                text = "Weekly fires on the weekday of your date, monthly on its day of the month, custom every N days. Reminders are scheduled with Android system alarms, so they arrive even when the app is closed.",
-                color = c.text,
-                fontSize = 14.sp,
-                lineHeight = 21.sp
+        Spacer(Modifier.height(14.dp))
+        Text("Custom message (optional)", color = c.muted, fontSize = 12.sp)
+        Spacer(Modifier.height(6.dp))
+        OutlinedTextField(
+            value = customMessage,
+            onValueChange = { if (it.length <= 240) customMessage = it },
+            placeholder = { Text("Use {days} and {title} placeholders") },
+            minLines = 2,
+            shape = RoundedCornerShape(14.dp),
+            colors = sinceTextFieldColors(),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(Modifier.height(14.dp))
+        SincePane(title = "Alerts & Privacy") {
+            SinceSwitchRow(
+                title = "Milestone alerts",
+                subtitle = "Notify at 100, 500, 1,000 days and any custom milestones",
+                checked = milestoneAlerts,
+                onCheckedChange = { milestoneAlerts = it }
             )
+            if (appLock.enabled) {
+                Spacer(Modifier.height(6.dp))
+                HorizontalDivider(color = c.border)
+                Spacer(Modifier.height(6.dp))
+                SinceSwitchRow(
+                    title = "Hide details in notifications",
+                    subtitle = "App lock is on — show a generic alert instead of the title & message",
+                    checked = hideDetails,
+                    onCheckedChange = {
+                        hideDetails = it
+                        onHideDetailsChange(it)
+                    }
+                )
+            }
         }
 
         SinceButton(text = "Allow notifications", onClick = onRequestPermissions)
@@ -1031,7 +1597,15 @@ fun NotificationScreen(
             onClick = {
                 val every = (everyText.toIntOrNull() ?: 30).coerceIn(1, 3650)
                 val safeTime = if (DateMath.validTime(time)) time else "08:00"
-                onSave(NotifConfig(frequency = frequency, time = safeTime, everyDays = every))
+                onSave(
+                    moment.notif.copy(
+                        frequency = frequency,
+                        time = safeTime,
+                        everyDays = every,
+                        customMessage = customMessage.trim(),
+                        milestoneAlerts = milestoneAlerts
+                    )
+                )
             }
         )
     }
@@ -1040,7 +1614,13 @@ fun NotificationScreen(
 @Composable
 fun SettingsScreen(
     themeMode: ThemeMode,
+    appLock: AppLockConfig,
+    canUseBiometric: Boolean,
     onThemeChange: (ThemeMode) -> Unit,
+    onToggleAppLock: (Boolean) -> Unit,
+    onToggleBiometric: (Boolean) -> Unit,
+    onToggleHideNotifDetails: (Boolean) -> Unit,
+    onChangePin: () -> Unit,
     onBack: () -> Unit,
     onCopyBackup: () -> Unit,
     onExportFile: () -> Unit,
@@ -1068,7 +1648,7 @@ fun SettingsScreen(
         ) {
             SinceIconButton(label = "←", onClick = onBack)
             Text(
-                text = "Backup",
+                text = "Settings",
                 fontFamily = FontFamily.Serif,
                 fontSize = 24.sp,
                 color = c.text
@@ -1077,9 +1657,46 @@ fun SettingsScreen(
         }
 
         Spacer(Modifier.height(18.dp))
+
+        SincePane(title = "App lock") {
+            SinceSwitchRow(
+                title = "Require lock to open Since",
+                subtitle = "Protect your dates with a 4-digit PIN${if (canUseBiometric) " or fingerprint" else ""}",
+                checked = appLock.enabled,
+                onCheckedChange = onToggleAppLock
+            )
+            if (appLock.enabled) {
+                if (canUseBiometric) {
+                    Spacer(Modifier.height(6.dp))
+                    HorizontalDivider(color = c.border)
+                    Spacer(Modifier.height(6.dp))
+                    SinceSwitchRow(
+                        title = "Use fingerprint / biometrics",
+                        checked = appLock.useBiometric,
+                        onCheckedChange = onToggleBiometric
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                HorizontalDivider(color = c.border)
+                Spacer(Modifier.height(6.dp))
+                SinceSwitchRow(
+                    title = "Hide details in notifications",
+                    subtitle = "Also hides pinned titles in the home screen widget",
+                    checked = appLock.hideNotifDetails,
+                    onCheckedChange = onToggleHideNotifDetails
+                )
+                Spacer(Modifier.height(10.dp))
+                SinceButton(
+                    text = if (appLock.hasPin) "Change 4-digit PIN" else "Set 4-digit PIN",
+                    compact = true,
+                    onClick = onChangePin
+                )
+            }
+        }
+
         SincePane(title = "Export") {
             Text(
-                text = "Save all entries as a JSON file or copy them as text.",
+                text = "Save all dates, custom milestones, journal notes, photos and settings as JSON.",
                 color = c.text,
                 fontSize = 14.sp
             )

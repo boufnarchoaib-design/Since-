@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.since.timetracker.MainActivity
 import com.since.timetracker.R
+import com.since.timetracker.data.MomentRepository
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -26,9 +27,19 @@ class ReminderReceiver : BroadcastReceiver() {
 
         ReminderScheduler.ensureChannel(context)
 
+        val hideDetails = try {
+            val lock = MomentRepository(context).loadAppLock()
+            lock.enabled && lock.hideNotifDetails
+        } catch (_: Exception) {
+            false
+        }
+
         val notifId = intent.getIntExtra(ReminderScheduler.EXTRA_NOTIF_ID, 1)
-        val title = intent.getStringExtra(ReminderScheduler.EXTRA_TITLE) ?: "Since"
-        val body = intent.getStringExtra(ReminderScheduler.EXTRA_BODY) ?: return
+        val rawTitle = intent.getStringExtra(ReminderScheduler.EXTRA_TITLE) ?: "Since"
+        val rawBody = intent.getStringExtra(ReminderScheduler.EXTRA_BODY) ?: return
+
+        val title = if (hideDetails) "Since" else rawTitle
+        val body = if (hideDetails) "You have a reminder" else rawBody
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -48,6 +59,10 @@ class ReminderReceiver : BroadcastReceiver() {
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(contentPending)
             .setAutoCancel(true)
+            .setVisibility(
+                if (hideDetails) NotificationCompat.VISIBILITY_PRIVATE
+                else NotificationCompat.VISIBILITY_PUBLIC
+            )
             .build()
 
         NotificationManagerCompat.from(context).notify(notifId, notification)

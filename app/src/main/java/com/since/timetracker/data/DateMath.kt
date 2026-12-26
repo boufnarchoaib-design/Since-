@@ -33,7 +33,8 @@ data class AnniversaryInfo(
 data class MilestoneInfo(
     val days: Int,
     val date: Ymd,
-    val daysLeft: Int
+    val daysLeft: Int,
+    val isCustom: Boolean = false
 )
 
 object DateMath {
@@ -133,6 +134,13 @@ object DateMath {
         )
     }
 
+    fun elapsedHours(iso: String): Long {
+        val diff = calc(iso)
+        val now = Calendar.getInstance()
+        val h = if (diff.future) 23 - now.get(Calendar.HOUR_OF_DAY) else now.get(Calendar.HOUR_OF_DAY)
+        return diff.totalDays.toLong() * 24L + h.toLong()
+    }
+
     fun nextAnniversary(iso: String): AnniversaryInfo {
         val a = parse(iso)
         val b = today()
@@ -149,34 +157,48 @@ object DateMath {
         return AnniversaryInfo(next, left, next.y - a.y, future = false)
     }
 
-    fun milestones(iso: String): List<MilestoneInfo> {
+    fun dateAfterDays(iso: String, days: Int): Ymd {
+        val a = parse(iso)
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+        cal.set(a.y, a.m - 1, a.d, 0, 0, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        cal.add(Calendar.DAY_OF_YEAR, days)
+        return Ymd(
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH) + 1,
+            cal.get(Calendar.DAY_OF_MONTH)
+        )
+    }
+
+    fun milestones(iso: String, customMilestones: List<Int> = emptyList()): List<MilestoneInfo> {
         val a = parse(iso)
         val b = today()
         val current = ((utcMillis(b) - utcMillis(a)) / DAY_MS).roundToInt()
         val start = maxOf(0, current)
-        val targets = mutableListOf<Int>()
+
+        val defaultTargets = mutableListOf<Int>()
         for (m in MILESTONES) {
-            if (m >= start && targets.size < 3) {
-                targets.add(m)
+            if (m >= start && defaultTargets.size < 3) {
+                defaultTargets.add(m)
             }
         }
         val step = 10_000
-        while (targets.size < 3) {
+        while (defaultTargets.size < 3) {
             var next = ((maxOf(start, 10_001) + step - 1) / step) * step
-            while (targets.contains(next)) next += step
-            targets.add(next)
+            while (defaultTargets.contains(next)) next += step
+            defaultTargets.add(next)
         }
-        return targets.map { days ->
-            val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
-            cal.set(a.y, a.m - 1, a.d, 0, 0, 0)
-            cal.set(Calendar.MILLISECOND, 0)
-            cal.add(Calendar.DAY_OF_YEAR, days)
-            val date = Ymd(
-                cal.get(Calendar.YEAR),
-                cal.get(Calendar.MONTH) + 1,
-                cal.get(Calendar.DAY_OF_MONTH)
+
+        val customSet = customMilestones.filter { it in 1..100_000 }.toSet()
+        val merged = (defaultTargets + customSet).distinct().sorted()
+
+        return merged.map { days ->
+            MilestoneInfo(
+                days = days,
+                date = dateAfterDays(iso, days),
+                daysLeft = days - current,
+                isCustom = days in customSet
             )
-            MilestoneInfo(days = days, date = date, daysLeft = days - current)
         }
     }
 
@@ -188,7 +210,14 @@ object DateMath {
 
     fun formatDate(iso: String): String = formatDate(parse(iso))
 
+    fun formatTimestamp(millis: Long): String {
+        val df = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale.getDefault())
+        return df.format(millis)
+    }
+
     fun formatNumber(value: Int): String = NumberFormat.getIntegerInstance().format(value)
+
+    fun formatNumber(value: Long): String = NumberFormat.getIntegerInstance().format(value)
 
     fun plural(value: Int, unit: String): String = "$value $unit${if (value == 1) "" else "s"}"
 
@@ -211,6 +240,16 @@ object DateMath {
         return if (diff.future) "In $unit" else "$unit ago"
     }
 
+    fun compactBreakdown(diff: DateDiff): String {
+        if (diff.totalDays == 0) return "Today"
+        val parts = buildList {
+            if (diff.years > 0) add("${diff.years}y")
+            if (diff.months > 0) add("${diff.months}m")
+            if (diff.days > 0 || isEmpty()) add("${diff.days}d")
+        }
+        return if (diff.future) "in ${parts.joinToString(" ")}" else parts.joinToString(" ")
+    }
+
     fun liveClockText(future: Boolean): String {
         val now = Calendar.getInstance()
         val h = if (future) 23 - now.get(Calendar.HOUR_OF_DAY) else now.get(Calendar.HOUR_OF_DAY)
@@ -218,5 +257,13 @@ object DateMath {
         val s = if (future) 59 - now.get(Calendar.SECOND) else now.get(Calendar.SECOND)
         val label = if (future) "DAYS UNTIL" else "DAYS SINCE"
         return "%02d:%02d:%02d · %s".format(Locale.US, h, m, s, label)
+    }
+
+    fun timeOnlyClockText(future: Boolean): String {
+        val now = Calendar.getInstance()
+        val h = if (future) 23 - now.get(Calendar.HOUR_OF_DAY) else now.get(Calendar.HOUR_OF_DAY)
+        val m = if (future) 59 - now.get(Calendar.MINUTE) else now.get(Calendar.MINUTE)
+        val s = if (future) 59 - now.get(Calendar.SECOND) else now.get(Calendar.SECOND)
+        return "%02d:%02d:%02d".format(Locale.US, h, m, s)
     }
 }

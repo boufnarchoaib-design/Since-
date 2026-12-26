@@ -4,7 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-class MomentRepository(context: Context) {
+class MomentRepository(private val context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun loadMoments(): List<Moment> {
@@ -24,7 +24,7 @@ class MomentRepository(context: Context) {
     fun saveMoments(moments: List<Moment>) {
         val arr = JSONArray()
         for (m in moments) {
-            arr.put(toJson(m))
+            arr.put(toJson(m, includePhotoData = false))
         }
         prefs.edit().putString(KEY_MOMENTS, arr.toString()).apply()
     }
@@ -41,38 +41,96 @@ class MomentRepository(context: Context) {
         prefs.edit().putString(KEY_THEME, theme.key).apply()
     }
 
-    fun exportJson(moments: List<Moment>): String {
+    fun loadCounterMode(): CounterDisplayMode =
+        CounterDisplayMode.fromKey(prefs.getString(KEY_COUNTER_MODE, CounterDisplayMode.DAYS.key))
+
+    fun saveCounterMode(mode: CounterDisplayMode) {
+        prefs.edit().putString(KEY_COUNTER_MODE, mode.key).apply()
+    }
+
+    fun loadAppLock(): AppLockConfig {
+        val raw = prefs.getString(KEY_APP_LOCK, null) ?: return AppLockConfig()
+        return try {
+            val obj = JSONObject(raw)
+            AppLockConfig(
+                enabled = obj.optBoolean("enabled", false),
+                useBiometric = obj.optBoolean("useBiometric", true),
+                pinHash = obj.optString("pinHash", ""),
+                pinSalt = obj.optString("pinSalt", ""),
+                hideNotifDetails = obj.optBoolean("hideNotifDetails", false)
+            )
+        } catch (_: Exception) {
+            AppLockConfig()
+        }
+    }
+
+    fun saveAppLock(config: AppLockConfig) {
+        val obj = JSONObject()
+            .put("enabled", config.enabled)
+            .put("useBiometric", config.useBiometric)
+            .put("pinHash", config.pinHash)
+            .put("pinSalt", config.pinSalt)
+            .put("hideNotifDetails", config.hideNotifDetails)
+        prefs.edit().putString(KEY_APP_LOCK, obj.toString()).apply()
+    }
+
+    fun exportJson(moments: List<Moment>, includePhotos: Boolean = true): String {
         val arr = JSONArray()
-        for (m in moments) arr.put(toJson(m))
+        for (m in moments) arr.put(toJson(m, includePhotoData = includePhotos))
+        val lock = loadAppLock()
         return JSONObject()
             .put("app", "since")
-            .put("v", 1)
+            .put("v", 2)
+            .put("settings", JSONObject().put("hideNotifDetails", lock.hideNotifDetails))
             .put("items", arr)
             .toString()
     }
 
     /**
-     * Parses a backup JSON (compatible with the original web/Capacitor Since backup format).
+     * Parses a backup JSON (compatible with both v1 HTML/Kotlin backups and v2 backups with
+     * milestones, custom notification messages, journal notes, and embedded photos).
      * Returns pair of (mergedList, restoredCount), or null if the text isn't valid backup JSON.
      */
     fun importJson(raw: String, existing: List<Moment>): Pair<List<Moment>, Int>? {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return null
+        val rootObj: JSONObject?
         val arr = try {
             if (trimmed.startsWith("[")) {
+                rootObj = null
                 JSONArray(trimmed)
             } else {
-                val obj = JSONObject(trimmed)
-                obj.optJSONArray("items") ?: return null
+                rootObj = JSONObject(trimmed)
+                rootObj.optJSONArray("items") ?: return null
             }
         } catch (_: Exception) {
             return null
         }
 
+        // Restore privacy notification setting if included
+        rootObj?.optJSONObject("settings")?.let { settingsObj ->
+            if (settingsObj.has("hideNotifDetails")) {
+                val cur = loadAppLock()
+                saveAppLock(cur.copy(hideNotifDetails = settingsObj.optBoolean("hideNotifDetails", cur.hideNotifDetails)))
+            }
+        }
+
         val merged = existing.toMutableList()
         var restored = 0
         for (i in 0 until arr.length()) {
-            val item = parseMoment(arr.optJSONObject(i)) ?: continue
+            val itemObj = arr.optJSONObject(i) ?: continue
+            // Restore any embedded photo payloads first
+            itemObj.optJSONArray("photos")?.let { photosArr ->
+                for (p in 0 until photosArr.length()) {
+                    val po = photosArr.optJSONObject(p) ?: continue
+                    val fn = po.optString("fileName", "")
+                    val b64 = po.optString("data", "")
+                    if (fn.isNotEmpty() && b64.isNotEmpty()) {
+                        MediaStorage.decodePhotoBase64(context, fn, b64)
+                    }
+                }
+            }
+            val item = parseMoment(itemObj) ?: continue
             val idx = merged.indexOfFirst { it.id == item.id }
             if (idx >= 0) {
                 merged[idx] = item
@@ -84,23 +142,57 @@ class MomentRepository(context: Context) {
         return merged to restored
     }
 
-    private fun toJson(m: Moment): JSONObject = JSONObject()
-        .put("id", m.id)
-        .put("title", m.title)
-        .put("date", m.date)
-        .put("icon", m.icon)
-        .put("cat", m.category)
-        .put("desc", m.description)
-        .put("pin", m.pinned)
-        .put("created", m.created)
-        .put(
-            "n",
-            JSONObject()
-                .put("f", m.notif.frequency.key)
-                .put("t", m.notif.time)
-                .put("every", m.notif.everyDays)
-        )
-        .put("last", m.last)
+    private fun toJson(m: Moment, includePhotoData: Boolean): JSONObject {
+        val customMsArr = JSONArray()
+        for (cm in m.notif.customMilestones) customMsArr.put(cm)
+
+        val journalArr = JSONArray()
+        for (note in m.journal) {
+            journalArr.put(
+                JSONObject()
+                    .put("id", note.id)
+                    .put("text", note.text)
+                    .put("ts", note.timestamp)
+            )
+        }
+
+        val photosArr = JSONArray()
+        for (photo in m.photos) {
+            val po = JSONObject()
+                .put("id", photo.id)
+                .put("fileName", photo.fileName)
+                .put("addedAt", photo.addedAt)
+            if (includePhotoData) {
+                MediaStorage.encodePhotoBase64(context, photo.fileName)?.let { b64 ->
+                    po.put("data", b64)
+                }
+            }
+            photosArr.put(po)
+        }
+
+        return JSONObject()
+            .put("id", m.id)
+            .put("title", m.title)
+            .put("date", m.date)
+            .put("icon", m.icon)
+            .put("cat", m.category)
+            .put("desc", m.description)
+            .put("pin", m.pinned)
+            .put("created", m.created)
+            .put(
+                "n",
+                JSONObject()
+                    .put("f", m.notif.frequency.key)
+                    .put("t", m.notif.time)
+                    .put("every", m.notif.everyDays)
+                    .put("msg", m.notif.customMessage)
+                    .put("msAlerts", m.notif.milestoneAlerts)
+                    .put("customMs", customMsArr)
+            )
+            .put("journal", journalArr)
+            .put("photos", photosArr)
+            .put("last", m.last)
+    }
 
     private fun parseMoment(obj: JSONObject?): Moment? {
         if (obj == null) return null
@@ -114,6 +206,48 @@ class MomentRepository(context: Context) {
         val rawTime = notifObj?.optString("t", "08:00")
         val time = if (DateMath.validTime(rawTime)) rawTime!! else "08:00"
         val every = (notifObj?.optInt("every", 30) ?: 30).coerceIn(1, 3650)
+        val customMsg = notifObj?.optString("msg", "")?.take(240) ?: ""
+        val msAlerts = notifObj?.optBoolean("msAlerts", true) ?: true
+
+        val customMs = mutableListOf<Int>()
+        notifObj?.optJSONArray("customMs")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val v = arr.optInt(i, -1)
+                if (v in 1..100_000) customMs.add(v)
+            }
+        }
+
+        val journal = mutableListOf<JournalNote>()
+        obj.optJSONArray("journal")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val jo = arr.optJSONObject(i) ?: continue
+                val text = jo.optString("text", "").trim()
+                if (text.isEmpty()) continue
+                journal.add(
+                    JournalNote(
+                        id = jo.optString("id", newMomentId()).ifBlank { newMomentId() },
+                        text = text.take(2000),
+                        timestamp = jo.optLong("ts", System.currentTimeMillis())
+                    )
+                )
+            }
+        }
+
+        val photos = mutableListOf<PhotoItem>()
+        obj.optJSONArray("photos")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val po = arr.optJSONObject(i) ?: continue
+                val fn = po.optString("fileName", "").trim()
+                if (fn.isEmpty()) continue
+                photos.add(
+                    PhotoItem(
+                        id = po.optString("id", newMomentId()).ifBlank { newMomentId() },
+                        fileName = fn.replace(Regex("[^a-zA-Z0-9._-]"), "_"),
+                        addedAt = po.optLong("addedAt", System.currentTimeMillis())
+                    )
+                )
+            }
+        }
 
         return Moment(
             id = id.take(64),
@@ -125,8 +259,17 @@ class MomentRepository(context: Context) {
             pinned = obj.optBoolean("pin", false),
             created = obj.optLong("created", System.currentTimeMillis()).takeIf { it > 0 }
                 ?: System.currentTimeMillis(),
-            notif = NotifConfig(frequency = freq, time = time, everyDays = every),
-            last = obj.optLong("last", 0L)
+            notif = NotifConfig(
+                frequency = freq,
+                time = time,
+                everyDays = every,
+                customMessage = customMsg,
+                milestoneAlerts = msAlerts,
+                customMilestones = customMs.distinct().sorted()
+            ),
+            last = obj.optLong("last", 0L),
+            journal = journal.sortedByDescending { it.timestamp },
+            photos = photos
         )
     }
 
@@ -135,5 +278,7 @@ class MomentRepository(context: Context) {
         private const val KEY_MOMENTS = "since.v1"
         private const val KEY_SORT = "since.sort"
         private const val KEY_THEME = "since.theme"
+        private const val KEY_COUNTER_MODE = "since.counter_mode"
+        private const val KEY_APP_LOCK = "since.lock"
     }
 }

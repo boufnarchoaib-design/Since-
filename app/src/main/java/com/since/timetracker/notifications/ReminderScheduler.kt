@@ -1,22 +1,31 @@
 package com.since.timetracker.notifications
 
+import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.since.timetracker.MainActivity
+import com.since.timetracker.R
 import com.since.timetracker.data.DateMath
 import com.since.timetracker.data.Moment
+import com.since.timetracker.data.MomentRepository
 import com.since.timetracker.data.NotifFrequency
 import com.since.timetracker.data.Ymd
 import java.util.Calendar
 
 data class ScheduledOccurrence(
     val atMillis: Long,
-    val daysSince: Int,
-    val moment: Moment
+    val title: String,
+    val body: String
 )
 
 object ReminderScheduler {
@@ -38,14 +47,62 @@ object ReminderScheduler {
             if (existing == null) {
                 val channel = NotificationChannel(
                     CHANNEL_ID,
-                    "Reminders",
+                    "Reminders & Milestones",
                     NotificationManager.IMPORTANCE_DEFAULT
                 ).apply {
-                    description = "Scheduled reminders for saved dates"
+                    description = "Scheduled reminders and milestone alerts for saved dates"
                 }
                 manager.createNotificationChannel(channel)
             }
         }
+    }
+
+    /**
+     * Immediately sends a test notification so the user can preview how alerts look on their phone.
+     */
+    fun sendTestNotification(
+        context: Context,
+        title: String,
+        body: String,
+        hideDetails: Boolean
+    ): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return false
+        }
+        ensureChannel(context)
+        val displayTitle = if (hideDetails) "Since" else title
+        val displayBody = if (hideDetails) "You have a reminder" else body
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentPending = PendingIntent.getActivity(
+            context,
+            0,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_since)
+            .setColor(Color.parseColor("#B9A7FF"))
+            .setContentTitle(displayTitle)
+            .setContentText(displayBody)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(displayBody))
+            .setContentIntent(contentPending)
+            .setAutoCancel(true)
+            .setVisibility(
+                if (hideDetails) NotificationCompat.VISIBILITY_PRIVATE
+                else NotificationCompat.VISIBILITY_PUBLIC
+            )
+            .build()
+
+        NotificationManagerCompat.from(context).notify(99_999, notification)
+        return true
     }
 
     @Synchronized
@@ -53,6 +110,12 @@ object ReminderScheduler {
         ensureChannel(context)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val prefs = context.getSharedPreferences(PREFS_ALARMS, Context.MODE_PRIVATE)
+        val hideDetails = try {
+            val lock = MomentRepository(context).loadAppLock()
+            lock.enabled && lock.hideNotifDetails
+        } catch (_: Exception) {
+            false
+        }
 
         // Cancel previously scheduled alarms
         val previousCount = prefs.getInt(KEY_COUNT, 0)
@@ -70,13 +133,24 @@ object ReminderScheduler {
             }
         }
 
-        // Gather candidates across all enabled entries and pick the soonest 450 chronologically
         val nowMillis = System.currentTimeMillis()
         val candidates = mutableListOf<ScheduledOccurrence>()
+
         for (moment in moments) {
-            if (moment.notif.frequency == NotifFrequency.OFF) continue
-            candidates.addAll(computeOccurrences(moment, nowMillis, MAX_PER_ENTRY))
+            // 1. Recurring reminders
+            if (moment.notif.frequency != NotifFrequency.OFF) {
+                candidates.addAll(
+                    computeRecurringOccurrences(moment, nowMillis, MAX_PER_ENTRY, hideDetails)
+                )
+            }
+            // 2. Milestone alerts (100, 500, 1,000 + custom milestones)
+            if (moment.notif.milestoneAlerts) {
+                candidates.addAll(
+                    computeMilestoneOccurrences(moment, nowMillis, hideDetails)
+                )
+            }
         }
+
         candidates.sortBy { it.atMillis }
         val toSchedule = candidates.take(MAX_ALARMS)
 
@@ -86,14 +160,10 @@ object ReminderScheduler {
         var scheduled = 0
         toSchedule.forEachIndexed { index, occ ->
             val requestCode = index + 1
-            val dayLabel = if (occ.daysSince == 1) "day" else "days"
             val intent = Intent(context, ReminderReceiver::class.java).apply {
                 putExtra(EXTRA_NOTIF_ID, requestCode)
-                putExtra(EXTRA_TITLE, "${occ.moment.icon} ${occ.moment.title}")
-                putExtra(
-                    EXTRA_BODY,
-                    "It\u2019s been ${DateMath.formatNumber(occ.daysSince)} $dayLabel since ${occ.moment.title}!"
-                )
+                putExtra(EXTRA_TITLE, occ.title)
+                putExtra(EXTRA_BODY, occ.body)
             }
             val pi = PendingIntent.getBroadcast(
                 context,
@@ -134,10 +204,11 @@ object ReminderScheduler {
         prefs.edit().putInt(KEY_COUNT, scheduled).apply()
     }
 
-    private fun computeOccurrences(
+    private fun computeRecurringOccurrences(
         moment: Moment,
         nowMillis: Long,
-        maxCount: Int
+        maxCount: Int,
+        hideDetails: Boolean
     ): List<ScheduledOccurrence> {
         val out = mutableListOf<ScheduledOccurrence>()
         val (hour, minute) = DateMath.parseTime(moment.notif.time)
@@ -175,8 +246,43 @@ object ReminderScheduler {
             }
 
             if (matches) {
-                out.add(ScheduledOccurrence(atMillis, days, moment))
+                val title = if (hideDetails) "Since" else "${moment.icon} ${moment.title}"
+                val body = if (hideDetails) {
+                    "You have a reminder"
+                } else {
+                    moment.notif.resolvedMessage(moment.title, days)
+                }
+                out.add(ScheduledOccurrence(atMillis, title, body))
             }
+        }
+        return out
+    }
+
+    private fun computeMilestoneOccurrences(
+        moment: Moment,
+        nowMillis: Long,
+        hideDetails: Boolean
+    ): List<ScheduledOccurrence> {
+        val out = mutableListOf<ScheduledOccurrence>()
+        val (hour, minute) = DateMath.parseTime(moment.notif.time)
+        val targets = moment.notif.allMilestoneTargets()
+
+        for (days in targets) {
+            val targetDate = DateMath.dateAfterDays(moment.date, days)
+            val cal = Calendar.getInstance()
+            cal.set(targetDate.y, targetDate.m - 1, targetDate.d, hour, minute, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            val atMillis = cal.timeInMillis
+            if (atMillis <= nowMillis) continue
+
+            val formattedDays = DateMath.formatNumber(days)
+            val title = if (hideDetails) "Since" else "🎉 ${moment.icon} ${moment.title}"
+            val body = if (hideDetails) {
+                "You reached a milestone!"
+            } else {
+                "Milestone reached: $formattedDays days since ${moment.title}!"
+            }
+            out.add(ScheduledOccurrence(atMillis, title, body))
         }
         return out
     }
