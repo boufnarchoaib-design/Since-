@@ -38,6 +38,7 @@ import com.since.timetracker.data.AppLockManager
 import com.since.timetracker.data.AttemptLimiter
 import com.since.timetracker.data.CounterDisplayMode
 import com.since.timetracker.data.DateMath
+import com.since.timetracker.data.DisplayConfig
 import com.since.timetracker.data.JournalNote
 import com.since.timetracker.data.MediaStorage
 import com.since.timetracker.data.Moment
@@ -131,6 +132,7 @@ class MainActivity : FragmentActivity() {
     private var appLock by mutableStateOf(AppLockConfig())
     private var lockNotification by mutableStateOf(false)
     private var privacy by mutableStateOf(PrivacyConfig())
+    private var display by mutableStateOf(DisplayConfig())
     private var reminderDefaults by mutableStateOf(NotifConfig())
     private var recoveringPin by mutableStateOf(false)
     private val pinAttempts by lazy { AttemptLimiter(applicationContext, "pin") }
@@ -262,6 +264,7 @@ class MainActivity : FragmentActivity() {
         appLock = repo.loadAppLock()
         lockNotification = repo.loadLockNotification()
         privacy = repo.loadPrivacy()
+        display = repo.loadDisplay()
         reminderDefaults = repo.loadReminderDefaults()
         isUnlocked = !appLock.enabled || lockSession.unlocked
         unlockedStopAt = lockSession.unlockedStopAt
@@ -518,6 +521,7 @@ class MainActivity : FragmentActivity() {
                                             moment = moment,
                                             appLock = appLock,
                                             hiddenAsPrivate = moment.isPrivate && privacy.hideInNotifications,
+                                            display = display,
                                             onSaveDefaults = {
                                                 updateReminderDefaults(it)
                                                 showToast("New dates will start with these settings")
@@ -586,6 +590,8 @@ class MainActivity : FragmentActivity() {
                                     onSecurityQuestions = { currentScreen = Screen.SetupQuestions(afterPin = false) },
                                     privacy = privacy,
                                     onPrivacyChange = ::updatePrivacy,
+                                    display = display,
+                                    onDisplayChange = ::updateDisplay,
                                     reminderDefaults = reminderDefaults,
                                     onSaveSettingsFile = {
                                         suppressNextRelock = true
@@ -880,6 +886,13 @@ class MainActivity : FragmentActivity() {
         repo.savePrivacy(next)
         ReminderScheduler.rescheduleAsync(this, moments)
         refreshWidgets()
+    }
+
+    private fun updateDisplay(next: DisplayConfig) {
+        display = next
+        repo.saveDisplay(next)
+        ReminderScheduler.rescheduleAsync(this, moments)
+        LockScreenUpdater.refresh(this)
     }
 
     private fun resetPinWithDeviceLock() {

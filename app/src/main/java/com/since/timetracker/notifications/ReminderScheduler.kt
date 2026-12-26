@@ -18,6 +18,7 @@ import com.since.timetracker.BuildConfig
 import com.since.timetracker.MainActivity
 import com.since.timetracker.R
 import com.since.timetracker.data.DateMath
+import com.since.timetracker.data.DisplayConfig
 import com.since.timetracker.data.Moment
 import com.since.timetracker.data.MomentRepository
 import com.since.timetracker.data.NotifFrequency
@@ -143,6 +144,7 @@ object ReminderScheduler {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val prefs = context.getSharedPreferences(PREFS_ALARMS, Context.MODE_PRIVATE)
         val hidePrivate = MomentRepository(context).loadPrivacy().hideInNotifications
+        val display = MomentRepository(context).loadDisplay()
         val hideAll = try {
             val lock = MomentRepository(context).loadAppLock()
             lock.enabled && lock.hideNotifDetails
@@ -174,23 +176,29 @@ object ReminderScheduler {
             // 1. Recurring reminders
             if (moment.notif.frequency != NotifFrequency.OFF) {
                 candidates.addAll(
-                    computeRecurringOccurrences(moment, nowMillis, MAX_PER_ENTRY, hideDetails)
+                    computeRecurringOccurrences(moment, nowMillis, MAX_PER_ENTRY, hideDetails, display)
                 )
             }
             // 2. Milestone alerts (100, 500, 1,000 + custom milestones)
             if (moment.notif.milestoneAlerts) {
                 candidates.addAll(
-                    computeMilestoneOccurrences(moment, nowMillis, hideDetails)
+                    computeMilestoneOccurrences(moment, nowMillis, hideDetails, display)
                 )
             }
             // 3. Countdown reaching zero
             val zeroAt = DateMath.startOfDay(DateMath.parse(moment.date))
             if (moment.notif.countdownAlert && zeroAt > nowMillis) {
+                val text = display.alertText(
+                    moment,
+                    message = "Countdown finished. The day is here!",
+                    generic = "A countdown reached zero",
+                    celebrate = true
+                )
                 candidates.add(
                     ScheduledOccurrence(
                         zeroAt,
-                        if (hideDetails) "Since" else "🎉 ${moment.icon} ${moment.title}",
-                        if (hideDetails) "A countdown reached zero" else "Countdown finished. The day is here!",
+                        if (hideDetails) "Since" else text.title,
+                        if (hideDetails) "A countdown reached zero" else text.body,
                         COUNTDOWN_CHANNEL_ID
                     )
                 )
@@ -288,7 +296,8 @@ object ReminderScheduler {
         moment: Moment,
         nowMillis: Long,
         maxCount: Int,
-        hideDetails: Boolean
+        hideDetails: Boolean,
+        display: DisplayConfig
     ): List<ScheduledOccurrence> {
         val out = mutableListOf<ScheduledOccurrence>()
         val (hour, minute) = DateMath.parseTime(moment.notif.time)
@@ -326,12 +335,14 @@ object ReminderScheduler {
             }
 
             if (matches) {
-                val title = if (hideDetails) "Since" else "${moment.icon} ${moment.title}"
-                val body = if (hideDetails) {
-                    "You have a reminder"
-                } else {
-                    moment.notif.resolvedMessage(moment.title, days)
-                }
+                val generic = "You have a reminder"
+                val text = display.alertText(
+                    moment,
+                    message = moment.notif.resolvedMessage(display.subject(moment), days),
+                    generic = generic
+                )
+                val title = if (hideDetails) "Since" else text.title
+                val body = if (hideDetails) generic else text.body
                 out.add(ScheduledOccurrence(atMillis, title, body))
             }
         }
@@ -341,7 +352,8 @@ object ReminderScheduler {
     private fun computeMilestoneOccurrences(
         moment: Moment,
         nowMillis: Long,
-        hideDetails: Boolean
+        hideDetails: Boolean,
+        display: DisplayConfig
     ): List<ScheduledOccurrence> {
         val out = mutableListOf<ScheduledOccurrence>()
         val (hour, minute) = DateMath.parseTime(moment.notif.time)
@@ -356,12 +368,15 @@ object ReminderScheduler {
             if (atMillis <= nowMillis) continue
 
             val formattedDays = DateMath.formatNumber(days)
-            val title = if (hideDetails) "Since" else "🎉 ${moment.icon} ${moment.title}"
-            val body = if (hideDetails) {
-                "You reached a milestone!"
-            } else {
-                "Milestone reached: $formattedDays days since ${moment.title}!"
-            }
+            val generic = "You reached a milestone!"
+            val text = display.alertText(
+                moment,
+                message = "Milestone reached: $formattedDays days since ${display.subject(moment)}!",
+                generic = generic,
+                celebrate = true
+            )
+            val title = if (hideDetails) "Since" else text.title
+            val body = if (hideDetails) generic else text.body
             out.add(ScheduledOccurrence(atMillis, title, body))
         }
         return out

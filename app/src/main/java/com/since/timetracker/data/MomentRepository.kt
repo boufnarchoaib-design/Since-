@@ -85,6 +85,34 @@ class MomentRepository(private val context: Context) {
             .apply()
     }
 
+    fun loadDisplay(): DisplayConfig = try {
+        val obj = JSONObject(prefs.getString(KEY_DISPLAY, null) ?: "{}")
+        DisplayConfig(
+            lockIcon = obj.optBoolean("lockIcon", true),
+            lockTitle = obj.optBoolean("lockTitle", true),
+            lockDate = obj.optBoolean("lockDate", false),
+            lockCounter = LockCounter.entries.firstOrNull { it.key == obj.optString("lockCounter") }
+                ?: LockCounter.DAYS_CLOCK,
+            alertIcon = obj.optBoolean("alertIcon", true),
+            alertTitle = obj.optBoolean("alertTitle", true),
+            alertMessage = obj.optBoolean("alertMessage", true)
+        )
+    } catch (_: Exception) {
+        DisplayConfig()
+    }
+
+    fun saveDisplay(config: DisplayConfig) {
+        val obj = JSONObject()
+            .put("lockIcon", config.lockIcon)
+            .put("lockTitle", config.lockTitle)
+            .put("lockDate", config.lockDate)
+            .put("lockCounter", config.lockCounter.key)
+            .put("alertIcon", config.alertIcon)
+            .put("alertTitle", config.alertTitle)
+            .put("alertMessage", config.alertMessage)
+        prefs.edit().putString(KEY_DISPLAY, obj.toString()).apply()
+    }
+
     fun loadLockNotification(): Boolean = prefs.getBoolean(KEY_LOCK_NOTIFICATION, false)
 
     fun saveLockNotification(enabled: Boolean) {
@@ -348,6 +376,7 @@ class MomentRepository(private val context: Context) {
         private const val KEY_HIDE_WIDGET = "since.private.widget"
         private const val KEY_HIDE_LOCK_SCREEN = "since.private.lock_screen"
         private const val KEY_HIDE_NOTIFICATIONS = "since.private.notifications"
+        private const val KEY_DISPLAY = "since.display"
         private const val KEY_LOCK_NOTIFICATION = "since.lock_notification"
         private const val KEY_APP_LOCK = "since.lock"
     }

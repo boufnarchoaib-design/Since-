@@ -81,6 +81,7 @@ import com.since.timetracker.data.AppLockConfig
 import com.since.timetracker.data.CATEGORIES
 import com.since.timetracker.data.CounterDisplayMode
 import com.since.timetracker.data.DateMath
+import com.since.timetracker.data.DisplayConfig
 import com.since.timetracker.data.EMOJIS
 import com.since.timetracker.data.MediaStorage
 import com.since.timetracker.data.Moment
@@ -273,7 +274,7 @@ internal fun SinceSwitchRow(
 }
 
 @Composable
-private fun Chip(
+internal fun Chip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -1448,6 +1449,7 @@ fun NotificationScreen(
     moment: Moment,
     appLock: AppLockConfig,
     hiddenAsPrivate: Boolean,
+    display: DisplayConfig,
     onSaveDefaults: (NotifConfig) -> Unit,
     onBack: () -> Unit,
     onRequestPermissions: () -> Unit,
@@ -1468,7 +1470,6 @@ fun NotificationScreen(
     var hideDetails by remember(appLock.hideNotifDetails) { mutableStateOf(appLock.hideNotifDetails) }
 
     val diff = remember(moment.date) { DateMath.calc(moment.date) }
-    val previewTitleFull = "${moment.icon} ${moment.title}"
     fun currentConfig() = moment.notif.copy(
         frequency = frequency,
         time = if (DateMath.validTime(time)) time else "08:00",
@@ -1477,7 +1478,11 @@ fun NotificationScreen(
         milestoneAlerts = milestoneAlerts,
         countdownAlert = countdownAlert
     )
-    val previewBodyFull = currentConfig().resolvedMessage(moment.title, maxOf(1, diff.totalDays))
+    val (previewTitleFull, previewBodyFull) = display.alertText(
+        moment,
+        message = currentConfig().resolvedMessage(display.subject(moment), maxOf(1, diff.totalDays)),
+        generic = "You have a reminder"
+    )
 
     val effectiveHide = hiddenAsPrivate || (appLock.enabled && hideDetails)
     val shownTitle = if (effectiveHide) "Since" else previewTitleFull
@@ -1578,13 +1583,15 @@ fun NotificationScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = shownBody,
-                        color = c.text.copy(alpha = 0.85f),
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp
-                    )
+                    if (shownBody.isNotEmpty()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = shownBody,
+                            color = c.text.copy(alpha = 0.85f),
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -1729,6 +1736,8 @@ fun SettingsScreen(
     onSecurityQuestions: () -> Unit,
     privacy: PrivacyConfig,
     onPrivacyChange: (PrivacyConfig) -> Unit,
+    display: DisplayConfig,
+    onDisplayChange: (DisplayConfig) -> Unit,
     reminderDefaults: NotifConfig,
     onSaveSettingsFile: () -> Unit,
     onShareSettings: () -> Unit,
@@ -1837,6 +1846,17 @@ fun SettingsScreen(
             Spacer(Modifier.height(10.dp))
             LockScreenOptions(lockNotification, onLockNotificationChange)
         }
+
+        val sample = remember(lockScreenDates) {
+            lockScreenDates.firstOrNull()
+                ?: Moment(title = "Trip to Rome", date = DateMath.dateAfterDays(DateMath.today().toIso(), -432).toIso(), icon = "✈️")
+        }
+        DisplayPanes(
+            display = display,
+            sample = sample,
+            hideDetails = appLock.enabled && appLock.hideNotifDetails,
+            onChange = onDisplayChange
+        )
 
         SincePane(title = "Private dates") {
             Text(
