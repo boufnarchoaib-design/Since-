@@ -7,7 +7,7 @@
 <p align="center">Keep the dates that matter and see how far you've come.</p>
 
 <p align="center">
-  <a href="https://github.com/boufnarchoaib-design/Since-/releases/latest"><b>Download for Android</b></a>
+  <a href="https://github.com/boufnarchoaib-design/Since/releases/latest"><b>Download for Android</b></a>
 </p>
 
 <p align="center">
@@ -30,7 +30,7 @@ No account and no tracking. Your dates stay on your phone; the app only goes onl
 
 ## Install
 
-1. Download the APK from the [latest release](https://github.com/boufnarchoaib-design/Since-/releases/latest) on a phone with Android 7 or newer.
+1. Download the APK from the [latest release](https://github.com/boufnarchoaib-design/Since/releases/latest) on a phone with Android 7 or newer.
 2. Open it and allow the install when Android asks.
 3. For reminders, open a date, then **Notification settings > Allow notifications**.
 

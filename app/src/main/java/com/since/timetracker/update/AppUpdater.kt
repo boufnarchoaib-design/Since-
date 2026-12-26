@@ -41,7 +41,7 @@ object AppUpdater {
     const val EXTRA_START_UPDATE = "start_update"
 
     private const val LATEST_URL =
-        "https://api.github.com/repos/boufnarchoaib-design/Since-/releases/latest"
+        "https://api.github.com/repos/boufnarchoaib-design/Since/releases/latest"
     private const val CHANNEL_ID = "since_updates"
     private const val NOTIFICATION_ID = 99_997
     private const val INSTALL_REQUEST = 99_996
