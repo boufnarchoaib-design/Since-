@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The dot is the moment, the ring is the time since. Colours match docs/icon.png. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Rotated so the gradient's seam falls in the gap around the dot -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="-27">
+        <path
+            android:pathData="M74.673,61.524A22,22 0 1 1 66.302,35.761"
+            android:strokeWidth="7.5"
+            android:strokeLineCap="round">
+            <aapt:attr name="android:strokeColor">
+                <gradient
+                    android:type="sweep"
+                    android:centerX="54"
+                    android:centerY="54">
+                    <item android:offset="0.0" android:color="#FF6A4DF0" />
+                    <item android:offset="0.45" android:color="#FFB9A7FF" />
+                    <item android:offset="0.88" android:color="#FF7FD6FF" />
+                    <item android:offset="1.0" android:color="#FF7FD6FF" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M63.556,38.444a6,6 0 1 0 12,0a6,6 0 1 0 -12,0z" />
+</vector>

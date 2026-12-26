@@ -1,11 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Notification icon: the launcher icon's ring and dot, scaled to 24dp -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Minimal hourglass silhouette for Android status-bar notifications -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M6,2h12v2h-1v2.5c0,2.3 -1.2,4.3 -3,5.5c1.8,1.2 3,3.2 3,5.5V20h1v2H6v-2h1v-2.5c0,-2.3 1.2,-4.3 3,-5.5c-1.8,-1.2 -3,-3.2 -3,-5.5V4H6V2zM9,4v2.5c0,1.7 1.3,3.2 3,3.8c1.7,-0.6 3,-2.1 3,-3.8V4H9zM9,20h6v-2.5c0,-1.7 -1.3,-3.2 -3,-3.8c-1.7,0.6 -3,2.1 -3,3.8V20z" />
+    <group
+        android:pivotX="0"
+        android:pivotY="0"
+        android:scaleX="0.4"
+        android:scaleY="0.4"
+        android:translateX="-9.6"
+        android:translateY="-9.6">
+        <path
+            android:pathData="M75.836,51.319A22,22 0 1 1 56.681,32.164"
+            android:strokeWidth="7.5"
+            android:strokeLineCap="round"
+            android:strokeColor="#FFFFFFFF" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M63.556,38.444a6,6 0 1 0 12,0a6,6 0 1 0 -12,0z" />
+    </group>
 </vector>
