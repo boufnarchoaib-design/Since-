@@ -84,7 +84,9 @@ class SinceWidgetProvider : AppWidgetProvider() {
             val repo = MomentRepository(context)
             val lock = repo.loadAppLock()
             val moments = repo.loadMoments()
-            val pinned = moments.filter { it.pinned }.sortedByDescending { it.date }.take(4)
+            val hidePrivate = repo.loadPrivacy().hideInWidget
+            val allPinned = moments.filter { it.pinned }
+            val pinned = allPinned.filterNot { it.isPrivate && hidePrivate }.sortedByDescending { it.date }.take(4)
 
             val views = RemoteViews(context.packageName, R.layout.widget_since)
 
@@ -119,7 +121,11 @@ class SinceWidgetProvider : AppWidgetProvider() {
                 for (rowId in ROW_IDS) views.setViewVisibility(rowId, View.GONE)
             } else if (pinned.isEmpty()) {
                 views.setViewVisibility(R.id.widget_empty, View.VISIBLE)
-                views.setTextViewText(R.id.widget_empty, "Pin a date in Since to show it here")
+                views.setTextViewText(
+                    R.id.widget_empty,
+                    if (allPinned.isEmpty()) "Pin a date in Since to show it here"
+                    else "Your pinned dates are private"
+                )
                 for (rowId in ROW_IDS) views.setViewVisibility(rowId, View.GONE)
             } else {
                 views.setViewVisibility(R.id.widget_empty, View.GONE)

@@ -62,7 +62,10 @@ object LockScreenUpdater {
         val repo = MomentRepository(context)
         val lock = repo.loadAppLock()
         val hideDetails = lock.enabled && lock.hideNotifDetails
-        val chosen = repo.loadMoments().filter { it.lockScreen }.take(MAX_DATES)
+        val hidePrivate = repo.loadPrivacy().hideOnLockScreen
+        val chosen = repo.loadMoments()
+            .filter { it.lockScreen && !(it.isPrivate && hidePrivate) }
+            .take(MAX_DATES)
         val notified = if (repo.loadLockNotification()) chosen else emptyList()
 
         val manager = AppWidgetManager.getInstance(context)

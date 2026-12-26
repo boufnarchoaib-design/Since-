@@ -57,6 +57,34 @@ class MomentRepository(private val context: Context) {
         prefs.edit().putString(KEY_COUNTER_MODE, mode.key).apply()
     }
 
+    /** Reminder settings that new dates start with. */
+    fun loadReminderDefaults(): NotifConfig = try {
+        prefs.getString(KEY_REMINDER_DEFAULTS, null)
+            ?.let { SharedSettings.remindersFromJson(JSONObject(it)) } ?: NotifConfig()
+    } catch (_: Exception) {
+        NotifConfig()
+    }
+
+    fun saveReminderDefaults(config: NotifConfig) {
+        prefs.edit()
+            .putString(KEY_REMINDER_DEFAULTS, SharedSettings.remindersToJson(config).toString())
+            .apply()
+    }
+
+    fun loadPrivacy(): PrivacyConfig = PrivacyConfig(
+        hideInWidget = prefs.getBoolean(KEY_HIDE_WIDGET, true),
+        hideOnLockScreen = prefs.getBoolean(KEY_HIDE_LOCK_SCREEN, true),
+        hideInNotifications = prefs.getBoolean(KEY_HIDE_NOTIFICATIONS, true)
+    )
+
+    fun savePrivacy(config: PrivacyConfig) {
+        prefs.edit()
+            .putBoolean(KEY_HIDE_WIDGET, config.hideInWidget)
+            .putBoolean(KEY_HIDE_LOCK_SCREEN, config.hideOnLockScreen)
+            .putBoolean(KEY_HIDE_NOTIFICATIONS, config.hideInNotifications)
+            .apply()
+    }
+
     fun loadLockNotification(): Boolean = prefs.getBoolean(KEY_LOCK_NOTIFICATION, false)
 
     fun saveLockNotification(enabled: Boolean) {
@@ -72,20 +100,35 @@ class MomentRepository(private val context: Context) {
                 useBiometric = obj.optBoolean("useBiometric", true),
                 pinHash = obj.optString("pinHash", ""),
                 pinSalt = obj.optString("pinSalt", ""),
-                hideNotifDetails = obj.optBoolean("hideNotifDetails", false)
+                hideNotifDetails = obj.optBoolean("hideNotifDetails", false),
+                questions = parseQuestions(obj.optJSONArray("questions"))
             )
         } catch (_: Exception) {
             AppLockConfig()
         }
     }
 
+    private fun parseQuestions(arr: JSONArray?): List<SecurityAnswer> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            arr.optJSONObject(i)?.let {
+                SecurityAnswer(it.optString("q"), it.optString("salt"), it.optString("hash"))
+            }
+        }
+    }
+
     fun saveAppLock(config: AppLockConfig) {
+        val questions = JSONArray()
+        for (q in config.questions) {
+            questions.put(JSONObject().put("q", q.questionId).put("salt", q.salt).put("hash", q.hash))
+        }
         val obj = JSONObject()
             .put("enabled", config.enabled)
             .put("useBiometric", config.useBiometric)
             .put("pinHash", config.pinHash)
             .put("pinSalt", config.pinSalt)
             .put("hideNotifDetails", config.hideNotifDetails)
+            .put("questions", questions)
         prefs.edit().putString(KEY_APP_LOCK, obj.toString()).apply()
     }
 
@@ -209,6 +252,7 @@ class MomentRepository(private val context: Context) {
             .put("photos", photosArr)
             .put("last", m.last)
             .put("lock", m.lockScreen)
+            .put("private", m.isPrivate)
     }
 
     private fun parseMoment(obj: JSONObject?): Moment? {
@@ -288,7 +332,8 @@ class MomentRepository(private val context: Context) {
             last = obj.optLong("last", 0L),
             journal = journal.sortedByDescending { it.timestamp },
             photos = photos,
-            lockScreen = obj.optBoolean("lock", false)
+            lockScreen = obj.optBoolean("lock", false),
+            isPrivate = obj.optBoolean("private", false)
         )
     }
 
@@ -299,6 +344,10 @@ class MomentRepository(private val context: Context) {
         private const val KEY_SORT = "since.sort"
         private const val KEY_THEME = "since.theme"
         private const val KEY_COUNTER_MODE = "since.counter_mode"
+        private const val KEY_REMINDER_DEFAULTS = "since.reminder_defaults"
+        private const val KEY_HIDE_WIDGET = "since.private.widget"
+        private const val KEY_HIDE_LOCK_SCREEN = "since.private.lock_screen"
+        private const val KEY_HIDE_NOTIFICATIONS = "since.private.notifications"
         private const val KEY_LOCK_NOTIFICATION = "since.lock_notification"
         private const val KEY_APP_LOCK = "since.lock"
     }

@@ -19,8 +19,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,15 +36,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.since.timetracker.data.AttemptPolicy
 import com.since.timetracker.ui.theme.SinceTheme
+import kotlinx.coroutines.launch
 
+/** [onSubmitPin] returns an error to show, or null if the PIN was accepted. */
 @Composable
 fun LockScreen(
     canUseBiometric: Boolean,
     hasPin: Boolean,
     title: String = "Unlock Since",
     subtitle: String = "Enter your PIN to continue",
-    onVerifyPin: (String) -> Boolean,
+    onSubmitPin: suspend (String) -> String?,
+    waitMillis: () -> Long = { 0L },
     onRequestBiometric: () -> Unit,
     onForgotPin: (() -> Unit)? = null,
     onCancel: (() -> Unit)? = null
@@ -52,14 +58,20 @@ fun LockScreen(
     var entered by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
 
+    var attempts by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    val wait = rememberWait(attempts, waitMillis)
+
     fun pressDigit(digit: String) {
-        if (entered.length >= 4) return
+        if (entered.length >= 4 || wait > 0L) return
         errorText = null
         val next = entered + digit
         entered = next
         if (next.length == 4) {
-            if (!onVerifyPin(next)) {
-                errorText = "Wrong PIN"
+            // The four filled dots also block more digits until the check is done
+            scope.launch {
+                errorText = onSubmitPin(next)
+                attempts++
                 entered = ""
             }
         }
@@ -90,8 +102,9 @@ fun LockScreen(
             Text(text = title, color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(4.dp))
             Text(
-                text = errorText ?: subtitle,
-                color = if (errorText != null) c.danger else c.muted,
+                text = if (wait > 0L) "Too many attempts. Try again in ${AttemptPolicy.waitText(wait)}"
+                else errorText ?: subtitle,
+                color = if (wait > 0L || errorText != null) c.danger else c.muted,
                 fontSize = 13.sp
             )
 
@@ -138,7 +151,7 @@ fun LockScreen(
                                             .clickable {
                                                 when (key) {
                                                     "⌫" -> {
-                                                        if (entered.isNotEmpty()) {
+                                                        if (entered.length in 1..3) {
                                                             entered = entered.dropLast(1)
                                                         }
                                                     }

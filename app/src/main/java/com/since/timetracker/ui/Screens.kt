@@ -87,6 +87,7 @@ import com.since.timetracker.data.Moment
 import com.since.timetracker.data.NotifConfig
 import com.since.timetracker.data.NotifFrequency
 import com.since.timetracker.data.PhotoItem
+import com.since.timetracker.data.PrivacyConfig
 import com.since.timetracker.data.SortMode
 import com.since.timetracker.data.ThemeMode
 import com.since.timetracker.data.Ymd
@@ -127,7 +128,7 @@ fun SinceBackground(content: @Composable () -> Unit) {
 private fun onAccent(c: SinceColors) = if (c.isDark) Color(0xFF0A0A0C) else Color.White
 
 @Composable
-private fun SinceIconButton(
+internal fun SinceIconButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -223,7 +224,7 @@ internal fun SinceButton(
 }
 
 @Composable
-private fun sinceTextFieldColors() = OutlinedTextFieldDefaults.colors(
+internal fun sinceTextFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedTextColor = SinceTheme.colors.text,
     unfocusedTextColor = SinceTheme.colors.text,
     focusedContainerColor = SinceTheme.colors.card,
@@ -554,6 +555,9 @@ private fun MomentCard(moment: Moment, onClick: () -> Unit) {
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (moment.isPrivate) {
+                        Text(text = "🔒", fontSize = 11.sp, modifier = Modifier.padding(start = 6.dp))
+                    }
                     if (moment.pinned) {
                         Text(text = "📌", fontSize = 11.sp, modifier = Modifier.padding(start = 6.dp))
                     }
@@ -596,6 +600,8 @@ fun DetailScreen(
     onTogglePin: () -> Unit,
     lockNotification: Boolean,
     onToggleLockScreen: () -> Unit,
+    privacy: PrivacyConfig,
+    onTogglePrivate: () -> Unit,
     onLockNotificationChange: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onOpenNotifications: () -> Unit,
@@ -1017,7 +1023,11 @@ fun DetailScreen(
         SincePane(title = "Lock screen") {
             SinceSwitchRow(
                 title = "Show on lock screen",
-                subtitle = "Up to ${LockScreenUpdater.MAX_DATES} dates",
+                subtitle = if (moment.lockScreen && moment.isPrivate && privacy.hideOnLockScreen) {
+                    "Hidden for now because this date is private"
+                } else {
+                    "Up to ${LockScreenUpdater.MAX_DATES} dates"
+                },
                 checked = moment.lockScreen,
                 onCheckedChange = { onToggleLockScreen() }
             )
@@ -1027,6 +1037,15 @@ fun DetailScreen(
                 Spacer(Modifier.height(10.dp))
                 LockScreenOptions(lockNotification, onLockNotificationChange)
             }
+        }
+
+        SincePane(title = "Privacy") {
+            SinceSwitchRow(
+                title = "Private",
+                subtitle = privacy.summary(),
+                checked = moment.isPrivate,
+                onCheckedChange = { onTogglePrivate() }
+            )
         }
 
         SincePane(title = "Notifications") {
@@ -1215,6 +1234,17 @@ fun DetailScreen(
             }
         }
     }
+}
+
+private fun PrivacyConfig.summary(): String {
+    val places = listOfNotNull(
+        "the widget".takeIf { hideInWidget },
+        "the lock screen".takeIf { hideOnLockScreen },
+        "notifications".takeIf { hideInNotifications }
+    )
+    val list = if (places.size < 2) places.joinToString() else places.dropLast(1).joinToString() + " and " + places.last()
+    return if (places.isEmpty()) "Not hidden anywhere. Choose where in Settings"
+    else "Hidden from $list. Change this in Settings"
 }
 
 /** How chosen dates reach the lock screen: the widget where it works, or an ongoing notification. */
@@ -1417,6 +1447,8 @@ fun FormScreen(
 fun NotificationScreen(
     moment: Moment,
     appLock: AppLockConfig,
+    hiddenAsPrivate: Boolean,
+    onSaveDefaults: (NotifConfig) -> Unit,
     onBack: () -> Unit,
     onRequestPermissions: () -> Unit,
     onSendTest: (title: String, body: String, hideDetails: Boolean) -> Unit,
@@ -1437,16 +1469,17 @@ fun NotificationScreen(
 
     val diff = remember(moment.date) { DateMath.calc(moment.date) }
     val previewTitleFull = "${moment.icon} ${moment.title}"
-    val previewBodyFull = NotifConfig(
+    fun currentConfig() = moment.notif.copy(
         frequency = frequency,
-        time = time,
+        time = if (DateMath.validTime(time)) time else "08:00",
         everyDays = (everyText.toIntOrNull() ?: 30).coerceIn(1, 3650),
-        customMessage = customMessage,
+        customMessage = customMessage.trim(),
         milestoneAlerts = milestoneAlerts,
-        customMilestones = moment.notif.customMilestones
-    ).resolvedMessage(moment.title, maxOf(1, diff.totalDays))
+        countdownAlert = countdownAlert
+    )
+    val previewBodyFull = currentConfig().resolvedMessage(moment.title, maxOf(1, diff.totalDays))
 
-    val effectiveHide = appLock.enabled && hideDetails
+    val effectiveHide = hiddenAsPrivate || (appLock.enabled && hideDetails)
     val shownTitle = if (effectiveHide) "Since" else previewTitleFull
     val shownBody = if (effectiveHide) "You have a reminder" else previewBodyFull
 
@@ -1670,23 +1703,12 @@ fun NotificationScreen(
 
         SinceButton(text = "Allow notifications", onClick = onRequestPermissions)
         Spacer(Modifier.height(10.dp))
+        SinceButton(text = "Use these settings for new dates", onClick = { onSaveDefaults(currentConfig()) })
+        Spacer(Modifier.height(10.dp))
         SinceButton(
             text = "Done",
             primary = true,
-            onClick = {
-                val every = (everyText.toIntOrNull() ?: 30).coerceIn(1, 3650)
-                val safeTime = if (DateMath.validTime(time)) time else "08:00"
-                onSave(
-                    moment.notif.copy(
-                        frequency = frequency,
-                        time = safeTime,
-                        everyDays = every,
-                        customMessage = customMessage.trim(),
-                        milestoneAlerts = milestoneAlerts,
-                        countdownAlert = countdownAlert
-                    )
-                )
-            }
+            onClick = { onSave(currentConfig()) }
         )
     }
 }
@@ -1704,6 +1726,13 @@ fun SettingsScreen(
     lockNotification: Boolean,
     onLockNotificationChange: (Boolean) -> Unit,
     onChangePin: () -> Unit,
+    onSecurityQuestions: () -> Unit,
+    privacy: PrivacyConfig,
+    onPrivacyChange: (PrivacyConfig) -> Unit,
+    reminderDefaults: NotifConfig,
+    onSaveSettingsFile: () -> Unit,
+    onShareSettings: () -> Unit,
+    onImportSettings: () -> Unit,
     onBack: () -> Unit,
     onCopyBackup: () -> Unit,
     onExportFile: () -> Unit,
@@ -1776,6 +1805,18 @@ fun SettingsScreen(
                     compact = true,
                     onClick = onChangePin
                 )
+                if (appLock.hasPin) {
+                    Spacer(Modifier.height(8.dp))
+                    SinceButton(
+                        text = if (appLock.questions.isEmpty()) "Set security questions" else "Change security questions",
+                        compact = true,
+                        onClick = onSecurityQuestions
+                    )
+                    if (appLock.questions.isEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text("Lets you reset a forgotten PIN.", color = c.muted, fontSize = 12.sp)
+                    }
+                }
             }
         }
 
@@ -1784,7 +1825,10 @@ fun SettingsScreen(
                 text = if (lockScreenDates.isEmpty()) {
                     "No dates chosen. Open a date and turn on Show on lock screen."
                 } else {
-                    lockScreenDates.joinToString("\n") { "${it.icon} ${it.title}" }
+                    lockScreenDates.joinToString("\n") {
+                        val hidden = it.isPrivate && privacy.hideOnLockScreen
+                        "${it.icon} ${it.title}" + if (hidden) " (private, hidden)" else ""
+                    }
                 },
                 color = c.text,
                 fontSize = 14.sp,
@@ -1792,6 +1836,53 @@ fun SettingsScreen(
             )
             Spacer(Modifier.height(10.dp))
             LockScreenOptions(lockNotification, onLockNotificationChange)
+        }
+
+        SincePane(title = "Private dates") {
+            Text(
+                text = "Mark a date as private on its page. Choose where private dates are hidden.",
+                color = c.muted,
+                fontSize = 13.sp,
+                lineHeight = 18.sp
+            )
+            Spacer(Modifier.height(8.dp))
+            SinceSwitchRow(
+                title = "Home screen widget",
+                checked = privacy.hideInWidget,
+                onCheckedChange = { onPrivacyChange(privacy.copy(hideInWidget = it)) }
+            )
+            SinceSwitchRow(
+                title = "Lock screen",
+                checked = privacy.hideOnLockScreen,
+                onCheckedChange = { onPrivacyChange(privacy.copy(hideOnLockScreen = it)) }
+            )
+            SinceSwitchRow(
+                title = "Notifications",
+                subtitle = "Reminders still arrive, without the title or message",
+                checked = privacy.hideInNotifications,
+                onCheckedChange = { onPrivacyChange(privacy.copy(hideInNotifications = it)) }
+            )
+        }
+
+        SincePane(title = "Share settings") {
+            Text(
+                text = "A file with your theme, sorting and reminder settings for new dates. It never contains your dates, PIN or security answers.",
+                color = c.text,
+                fontSize = 14.sp
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "New dates start with: ${reminderDefaults.summary()}",
+                color = c.muted,
+                fontSize = 13.sp
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SinceButton(text = "Share", compact = true, onClick = onShareSettings, modifier = Modifier.weight(1f))
+                SinceButton(text = "Save file", compact = true, onClick = onSaveSettingsFile, modifier = Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(8.dp))
+            SinceButton(text = "Import settings", compact = true, onClick = onImportSettings)
         }
 
         SincePane(title = "Export") {
@@ -1864,6 +1955,10 @@ fun SettingsScreen(
                 color = c.text,
                 fontSize = 14.sp
             )
+        }
+
+        SincePane(title = "Credits") {
+            Text(text = "Made by Choaib Boufnar", color = c.text, fontSize = 14.sp)
         }
     }
 }

@@ -117,6 +117,9 @@ data class NotifConfig(
         }
     }
 
+    /** The part that makes sense as a starting point for other dates. */
+    fun asDefaults(): NotifConfig = copy(customMessage = "", customMilestones = emptyList())
+
     fun allMilestoneTargets(): List<Int> =
         (DEFAULT_MILESTONE_ALERTS + customMilestones).filter { it in 1..100_000 }.distinct().sorted()
 }
@@ -126,10 +129,18 @@ data class AppLockConfig(
     val useBiometric: Boolean = true,
     val pinHash: String = "",
     val pinSalt: String = "",
-    val hideNotifDetails: Boolean = false
+    val hideNotifDetails: Boolean = false,
+    val questions: List<SecurityAnswer> = emptyList()
 ) {
     val hasPin: Boolean get() = pinHash.isNotEmpty() && pinSalt.isNotEmpty()
 }
+
+/** Where dates marked as private stay hidden. */
+data class PrivacyConfig(
+    val hideInWidget: Boolean = true,
+    val hideOnLockScreen: Boolean = true,
+    val hideInNotifications: Boolean = true
+)
 
 data class Moment(
     val id: String = newMomentId(),
@@ -144,7 +155,8 @@ data class Moment(
     val last: Long = 0L,
     val journal: List<JournalNote> = emptyList(),
     val photos: List<PhotoItem> = emptyList(),
-    val lockScreen: Boolean = false
+    val lockScreen: Boolean = false,
+    val isPrivate: Boolean = false
 )
 
 fun newMomentId(): String = UUID.randomUUID().toString().replace("-", "").take(12)

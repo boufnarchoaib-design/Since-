@@ -28,19 +28,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import com.since.timetracker.data.AppLockConfig
 import com.since.timetracker.data.AppLockManager
+import com.since.timetracker.data.AttemptLimiter
 import com.since.timetracker.data.CounterDisplayMode
 import com.since.timetracker.data.DateMath
 import com.since.timetracker.data.JournalNote
 import com.since.timetracker.data.MediaStorage
 import com.since.timetracker.data.Moment
 import com.since.timetracker.data.MomentRepository
+import com.since.timetracker.data.NotifConfig
 import com.since.timetracker.data.PhotoItem
+import com.since.timetracker.data.PrivacyConfig
+import com.since.timetracker.data.Secrets
+import com.since.timetracker.data.SecurityQuestions
+import com.since.timetracker.data.SharedSettings
 import com.since.timetracker.data.SortMode
 import com.since.timetracker.data.ThemeMode
 import com.since.timetracker.debug.DebugTools
@@ -51,6 +58,8 @@ import com.since.timetracker.ui.FormScreen
 import com.since.timetracker.ui.HomeScreen
 import com.since.timetracker.ui.LockScreen
 import com.since.timetracker.ui.NotificationScreen
+import com.since.timetracker.ui.PinRecoveryScreen
+import com.since.timetracker.ui.QuestionSetupScreen
 import com.since.timetracker.ui.SettingsScreen
 import com.since.timetracker.ui.ShareCardGenerator
 import com.since.timetracker.ui.SinceBackground
@@ -63,6 +72,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.IOException
 
 sealed interface Screen {
@@ -72,6 +82,7 @@ sealed interface Screen {
     data class Notifications(val id: String) : Screen
     data object Settings : Screen
     data class SetupPin(val enableAfter: Boolean) : Screen
+    data class SetupQuestions(val afterPin: Boolean) : Screen
 
     /** Text form for the saved instance state; [decode] reverses it. */
     fun encode(): String = when (this) {
@@ -81,6 +92,7 @@ sealed interface Screen {
         is Notifications -> "notifications:$id"
         Settings -> "settings"
         is SetupPin -> "pin:$enableAfter"
+        is SetupQuestions -> "questions:$afterPin"
     }
 
     companion object {
@@ -92,6 +104,7 @@ sealed interface Screen {
                 "notifications" -> Notifications(arg)
                 "settings" -> Settings
                 "pin" -> SetupPin(arg.toBoolean())
+                "questions" -> SetupQuestions(arg.toBoolean())
                 else -> Home
             }
         }
@@ -117,6 +130,11 @@ class MainActivity : FragmentActivity() {
     private var counterMode by mutableStateOf(CounterDisplayMode.DAYS)
     private var appLock by mutableStateOf(AppLockConfig())
     private var lockNotification by mutableStateOf(false)
+    private var privacy by mutableStateOf(PrivacyConfig())
+    private var reminderDefaults by mutableStateOf(NotifConfig())
+    private var recoveringPin by mutableStateOf(false)
+    private val pinAttempts by lazy { AttemptLimiter(applicationContext, "pin") }
+    private val recoveryAttempts by lazy { AttemptLimiter(applicationContext, "recovery") }
     private var isUnlocked by mutableStateOf(true)
     private var currentScreen by mutableStateOf<Screen>(Screen.Home)
     private var toastMessage by mutableStateOf<String?>(null)
@@ -135,10 +153,7 @@ class MainActivity : FragmentActivity() {
     private val deviceCredentialLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (result.resultCode == RESULT_OK) {
-            isUnlocked = true
-            currentScreen = Screen.SetupPin(enableAfter = true)
-        }
+        if (result.resultCode == RESULT_OK) startPinReset()
     }
 
     private val notifPermLauncher = registerForActivityResult(
@@ -164,6 +179,41 @@ class MainActivity : FragmentActivity() {
         } catch (_: Exception) {
             showToast("Could not save backup")
         }
+    }
+
+    private val saveSettingsLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            contentResolver.openOutputStream(uri, "wt")?.use { it.write(sharedSettings().toJson().toByteArray()) }
+            showToast("Settings saved")
+        } catch (_: Exception) {
+            showToast("Could not save settings")
+        }
+    }
+
+    private val importSettingsLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        val text = try {
+            // Settings files are tiny, so don't read all of a large file picked by mistake
+            contentResolver.openInputStream(uri)?.use { input ->
+                val buffer = CharArray(MAX_SETTINGS_CHARS)
+                val reader = input.bufferedReader()
+                var length = 0
+                while (length < buffer.size) {
+                    val count = reader.read(buffer, length, buffer.size - length)
+                    if (count < 0) break
+                    length += count
+                }
+                String(buffer, 0, length)
+            }
+        } catch (_: Exception) {
+            null
+        }
+        applySharedSettings(text?.let(SharedSettings::parse))
     }
 
     private val importBackupLauncher = registerForActivityResult(
@@ -211,6 +261,8 @@ class MainActivity : FragmentActivity() {
         counterMode = repo.loadCounterMode()
         appLock = repo.loadAppLock()
         lockNotification = repo.loadLockNotification()
+        privacy = repo.loadPrivacy()
+        reminderDefaults = repo.loadReminderDefaults()
         isUnlocked = !appLock.enabled || lockSession.unlocked
         unlockedStopAt = lockSession.unlockedStopAt
         lockSession.unlocked = false
@@ -268,15 +320,23 @@ class MainActivity : FragmentActivity() {
 
                 // Keeps unsaved text while the lock screen is showing
                 val screenStates = rememberSaveableStateHolder()
-                if (!isUnlocked && appLock.enabled) {
+                if (!isUnlocked && appLock.enabled && recoveringPin) {
+                    SinceBackground {
+                        PinRecoveryScreen(
+                            questionIds = appLock.questions.map { it.questionId },
+                            waitMillis = recoveryAttempts::waitMillis,
+                            onSubmit = ::checkSecurityAnswers,
+                            onUseDeviceLock = if (isDeviceSecure()) ::resetPinWithDeviceLock else null,
+                            onBack = { recoveringPin = false }
+                        )
+                    }
+                    SinceToast(message = toastMessage)
+                } else if (!isUnlocked && appLock.enabled) {
                     LockScreen(
                         canUseBiometric = appLock.useBiometric && canBio,
                         hasPin = appLock.hasPin,
-                        onVerifyPin = { pin ->
-                            val ok = AppLockManager.verifyPin(pin, appLock)
-                            if (ok) isUnlocked = true
-                            ok
-                        },
+                        onSubmitPin = ::unlockWithPin,
+                        waitMillis = pinAttempts::waitMillis,
                         onRequestBiometric = {
                             AppLockManager.showBiometricPrompt(
                                 activity = this@MainActivity,
@@ -284,7 +344,12 @@ class MainActivity : FragmentActivity() {
                                 onError = { showToast(it) }
                             )
                         },
-                        onForgotPin = if (appLock.hasPin && isDeviceSecure()) ::resetPinWithDeviceLock else null
+                        onForgotPin = when {
+                            !appLock.hasPin -> null
+                            appLock.questions.isNotEmpty() -> ({ recoveringPin = true })
+                            isDeviceSecure() -> ::resetPinWithDeviceLock
+                            else -> null
+                        }
                     )
                     SinceToast(message = toastMessage)
                 } else {
@@ -323,6 +388,14 @@ class MainActivity : FragmentActivity() {
                                                 updateMoments(
                                                     moments.map {
                                                         if (it.id == moment.id) it.copy(pinned = !it.pinned) else it
+                                                    }
+                                                )
+                                            },
+                                            privacy = privacy,
+                                            onTogglePrivate = {
+                                                updateMoments(
+                                                    moments.map {
+                                                        if (it.id == moment.id) it.copy(isPrivate = !it.isPrivate) else it
                                                     }
                                                 )
                                             },
@@ -425,7 +498,8 @@ class MainActivity : FragmentActivity() {
                                                     date = date,
                                                     icon = icon,
                                                     category = category,
-                                                    description = description
+                                                    description = description,
+                                                    notif = reminderDefaults
                                                 )
                                                 updateMoments(moments + created)
                                                 currentScreen = Screen.Notifications(created.id)
@@ -443,6 +517,11 @@ class MainActivity : FragmentActivity() {
                                         NotificationScreen(
                                             moment = moment,
                                             appLock = appLock,
+                                            hiddenAsPrivate = moment.isPrivate && privacy.hideInNotifications,
+                                            onSaveDefaults = {
+                                                updateReminderDefaults(it)
+                                                showToast("New dates will start with these settings")
+                                            },
                                             onBack = { currentScreen = Screen.Detail(moment.id) },
                                             onRequestPermissions = ::requestNotificationPermissions,
                                             onSendTest = { title, body, hideDetails ->
@@ -504,6 +583,19 @@ class MainActivity : FragmentActivity() {
                                     onChangePin = {
                                         currentScreen = Screen.SetupPin(enableAfter = appLock.enabled)
                                     },
+                                    onSecurityQuestions = { currentScreen = Screen.SetupQuestions(afterPin = false) },
+                                    privacy = privacy,
+                                    onPrivacyChange = ::updatePrivacy,
+                                    reminderDefaults = reminderDefaults,
+                                    onSaveSettingsFile = {
+                                        suppressNextRelock = true
+                                        saveSettingsLauncher.launch(SETTINGS_FILE)
+                                    },
+                                    onShareSettings = ::shareSettings,
+                                    onImportSettings = {
+                                        suppressNextRelock = true
+                                        importSettingsLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                    },
                                     onBack = { currentScreen = Screen.Home },
                                     onCopyBackup = {
                                         // The clipboard holds about 1 MB, so photos only go in the file export
@@ -547,22 +639,27 @@ class MainActivity : FragmentActivity() {
                                             title = if (firstPin == null) "Set 4-digit PIN" else "Confirm PIN",
                                             subtitle = if (firstPin == null) "Choose a PIN to lock Since"
                                             else "Enter the same PIN again",
-                                            onVerifyPin = { pin ->
+                                            onSubmitPin = { pin ->
                                                 when (firstPin) {
                                                     null -> firstPin = pin
                                                     pin -> {
-                                                        val salt = AppLockManager.generateSalt()
-                                                        val hash = AppLockManager.hashPin(pin, salt)
+                                                        val withPin = withContext(Dispatchers.Default) {
+                                                            pinAttempts.clear()
+                                                            recoveryAttempts.clear()
+                                                            AppLockManager.withPin(appLock, pin)
+                                                        }
                                                         updateAppLock(
-                                                            appLock.copy(
+                                                            withPin.copy(
                                                                 enabled = screen.enableAfter,
-                                                                pinSalt = salt,
-                                                                pinHash = hash,
                                                                 // Changing a PIN keeps the existing biometric choice
                                                                 useBiometric = if (appLock.hasPin) appLock.useBiometric else canBio
                                                             )
                                                         )
-                                                        currentScreen = Screen.Settings
+                                                        currentScreen = if (appLock.questions.isEmpty()) {
+                                                            Screen.SetupQuestions(afterPin = true)
+                                                        } else {
+                                                            Screen.Settings
+                                                        }
                                                         showToast("PIN saved")
                                                     }
                                                     else -> {
@@ -570,13 +667,26 @@ class MainActivity : FragmentActivity() {
                                                         showToast("PINs didn\u2019t match. Try again")
                                                     }
                                                 }
-                                                true
+                                                null
                                             },
                                             onRequestBiometric = {},
                                             onCancel = { currentScreen = Screen.Settings }
                                         )
                                     }
                                 }
+
+                                is Screen.SetupQuestions -> QuestionSetupScreen(
+                                    skipLabel = if (screen.afterPin) "Skip for now" else null,
+                                    onSave = { chosen ->
+                                        val hashed = withContext(Dispatchers.Default) {
+                                            chosen.map { (id, answer) -> SecurityQuestions.create(id, answer) }
+                                        }
+                                        updateAppLock(appLock.copy(questions = hashed))
+                                        currentScreen = Screen.Settings
+                                        showToast("Security questions saved")
+                                    },
+                                    onBack = { currentScreen = Screen.Settings }
+                                )
                             }
                         }
 
@@ -687,6 +797,91 @@ class MainActivity : FragmentActivity() {
     private fun isDeviceSecure(): Boolean =
         (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isDeviceSecure
 
+    /** Opens the app at the step where a new PIN is chosen, after the owner proved who they are. */
+    private fun startPinReset() {
+        recoveringPin = false
+        isUnlocked = true
+        currentScreen = Screen.SetupPin(enableAfter = true)
+    }
+
+    private suspend fun unlockWithPin(pin: String): String? {
+        if (pinAttempts.waitMillis() > 0L) return "Too many attempts"
+        val config = appLock
+        val upgraded = withContext(Dispatchers.Default) {
+            pinAttempts.register()
+            if (!AppLockManager.verifyPin(pin, config)) return@withContext null
+            pinAttempts.clear()
+            if (Secrets.isCurrent(config.pinHash)) config else AppLockManager.withPin(config, pin)
+        } ?: return "Wrong PIN"
+        if (upgraded != config) {
+            appLock = upgraded
+            repo.saveAppLock(upgraded)
+        }
+        isUnlocked = true
+        return null
+    }
+
+    private suspend fun checkSecurityAnswers(answers: List<String>): String? {
+        if (recoveryAttempts.waitMillis() > 0L) return "Too many attempts"
+        val stored = appLock.questions
+        val correct = withContext(Dispatchers.Default) {
+            recoveryAttempts.register()
+            SecurityQuestions.verify(stored, answers).also { if (it) recoveryAttempts.clear() }
+        }
+        if (!correct) return "Those answers don\u2019t match"
+        startPinReset()
+        return null
+    }
+
+    private fun sharedSettings() = SharedSettings(themeMode, sortMode, reminderDefaults)
+
+    private fun applySharedSettings(settings: SharedSettings?) {
+        if (settings == null) {
+            showToast("That doesn\u2019t look like a settings file")
+            return
+        }
+        settings.theme?.let {
+            themeMode = it
+            repo.saveTheme(it)
+        }
+        settings.sort?.let {
+            sortMode = it
+            repo.saveSort(it)
+        }
+        settings.reminders?.let(::updateReminderDefaults)
+        showToast("Settings imported")
+    }
+
+    private fun shareSettings() {
+        try {
+            val file = File(cacheDir, "share").apply { mkdirs() }.resolve(SETTINGS_FILE)
+            file.writeText(sharedSettings().toJson())
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/json"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newRawUri(null, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            suppressNextRelock = true
+            startActivity(Intent.createChooser(sendIntent, "Share settings"))
+        } catch (_: IOException) {
+            showToast("Could not share settings")
+        }
+    }
+
+    private fun updateReminderDefaults(config: NotifConfig) {
+        reminderDefaults = config.asDefaults()
+        repo.saveReminderDefaults(reminderDefaults)
+    }
+
+    private fun updatePrivacy(next: PrivacyConfig) {
+        privacy = next
+        repo.savePrivacy(next)
+        ReminderScheduler.rescheduleAsync(this, moments)
+        refreshWidgets()
+    }
+
     private fun resetPinWithDeviceLock() {
         val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
         @Suppress("DEPRECATION")
@@ -736,7 +931,7 @@ class MainActivity : FragmentActivity() {
         if (enabled) requestNotificationPermissions()
     }
 
-    private fun reminderInputs(m: Moment) = listOf(m.id, m.title, m.icon, m.date, m.notif)
+    private fun reminderInputs(m: Moment) = listOf(m.id, m.title, m.icon, m.date, m.notif, m.isPrivate)
 
     private fun restoreBackup(raw: String) {
         val result = repo.importJson(raw, moments)
@@ -832,6 +1027,8 @@ class MainActivity : FragmentActivity() {
     private companion object {
         /** How long the app may stay unlocked while a picker or share sheet it opened is in front. */
         const val RELOCK_GRACE_MS = 2 * 60 * 1000L
+        const val SETTINGS_FILE = "since-settings.json"
+        const val MAX_SETTINGS_CHARS = 64 * 1024
         const val STATE_SCREEN = "screen"
         const val STATE_PHOTO_TARGET = "photo_target"
     }
