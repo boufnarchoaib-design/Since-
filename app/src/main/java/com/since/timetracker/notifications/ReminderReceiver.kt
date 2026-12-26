@@ -44,8 +44,15 @@ class ReminderReceiver : BroadcastReceiver() {
         val rawTitle = intent.getStringExtra(ReminderScheduler.EXTRA_TITLE) ?: "Since"
         val rawBody = intent.getStringExtra(ReminderScheduler.EXTRA_BODY) ?: return
 
+        val channelId = intent.getStringExtra(ReminderScheduler.EXTRA_CHANNEL) ?: ReminderScheduler.CHANNEL_ID
+        val isCountdown = channelId == ReminderScheduler.COUNTDOWN_CHANNEL_ID
+
         val title = if (hideDetails) "Since" else rawTitle
-        val body = if (hideDetails) "You have a reminder" else rawBody
+        val body = when {
+            !hideDetails -> rawBody
+            isCountdown -> "A countdown reached zero"
+            else -> "You have a reminder"
+        }
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -57,7 +64,11 @@ class ReminderReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(context, ReminderScheduler.CHANNEL_ID)
+        val notification = NotificationCompat.Builder(context, channelId)
+            .setPriority(
+                if (isCountdown) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT
+            )
+            .setDefaults(if (isCountdown) NotificationCompat.DEFAULT_ALL else 0)
             .setSmallIcon(R.drawable.ic_stat_since)
             .setColor(Color.parseColor("#B9A7FF"))
             .setContentTitle(title)

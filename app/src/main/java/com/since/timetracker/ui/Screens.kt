@@ -90,6 +90,7 @@ import com.since.timetracker.data.PhotoItem
 import com.since.timetracker.data.SortMode
 import com.since.timetracker.data.ThemeMode
 import com.since.timetracker.data.Ymd
+import com.since.timetracker.lockscreen.LockScreenUpdater
 import com.since.timetracker.ui.theme.SinceColors
 import com.since.timetracker.ui.theme.SinceTheme
 import kotlinx.coroutines.delay
@@ -593,6 +594,9 @@ fun DetailScreen(
     onShareText: () -> Unit,
     onShareCard: () -> Unit,
     onTogglePin: () -> Unit,
+    lockNotification: Boolean,
+    onToggleLockScreen: () -> Unit,
+    onLockNotificationChange: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onOpenNotifications: () -> Unit,
     onAddCustomMilestone: (Int) -> Unit,
@@ -623,11 +627,14 @@ fun DetailScreen(
         }
     }
 
-    val diff = remember(moment.date, secondTick / 60) { DateMath.calc(moment.date) }
-    val hours = remember(moment.date, secondTick / 60) { DateMath.elapsedHours(moment.date) }
+    val today = remember(secondTick) { DateMath.today() }
+    val diff = remember(moment.date, today) { DateMath.calc(moment.date, today) }
+    // Stays on after zero so the finished countdown remains visible until the screen is left
+    val showCountdown = remember(moment.id, moment.date) { diff.future }
+    val hours = remember(moment.date, today, secondTick / 60) { DateMath.elapsedHours(moment.date) }
     val timeOnly = remember(diff.future, secondTick) { DateMath.timeOnlyClockText(diff.future) }
-    val ann = remember(moment.date, secondTick / 60) { DateMath.nextAnniversary(moment.date) }
-    val milestones = remember(moment.date, moment.notif.customMilestones, secondTick / 60) {
+    val ann = remember(moment.date, today) { DateMath.nextAnniversary(moment.date, today) }
+    val milestones = remember(moment.date, moment.notif.customMilestones, today) {
         DateMath.milestones(moment.date, moment.notif.customMilestones)
     }
 
@@ -691,15 +698,33 @@ fun DetailScreen(
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(4.dp))
-            Text(
-                text = DateMath.headText(diff),
-                color = c.muted,
-                fontSize = 15.sp
-            )
+            // The countdown is more exact, and rounding both ways would make them disagree
+            if (!(showCountdown && diff.future)) {
+                Text(
+                    text = DateMath.headText(diff),
+                    color = c.muted,
+                    fontSize = 15.sp
+                )
+            }
             Spacer(Modifier.height(12.dp))
 
-            // Tappable counter to cycle between Y/M/D, Total Days, Weeks, Hours
-            Column(
+            if (showCountdown) {
+                CountdownHero(moment)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = when {
+                        !diff.future || counterMode == CounterDisplayMode.DAYS -> DateMath.formatDate(moment.date)
+                        counterMode == CounterDisplayMode.YMD -> heroText
+                        else -> "$heroText ${counterMode.label.lowercase()} left"
+                    },
+                    color = c.muted,
+                    fontSize = 14.sp,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onCycleCounterMode)
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            } else Column( // Tappable counter to cycle between Y/M/D, Total Days, Weeks, Hours
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .clip(RoundedCornerShape(20.dp))
@@ -989,6 +1014,21 @@ fun DetailScreen(
             }
         }
 
+        SincePane(title = "Lock screen") {
+            SinceSwitchRow(
+                title = "Show on lock screen",
+                subtitle = "Up to ${LockScreenUpdater.MAX_DATES} dates",
+                checked = moment.lockScreen,
+                onCheckedChange = { onToggleLockScreen() }
+            )
+            if (moment.lockScreen) {
+                Spacer(Modifier.height(6.dp))
+                HorizontalDivider(color = c.border)
+                Spacer(Modifier.height(10.dp))
+                LockScreenOptions(lockNotification, onLockNotificationChange)
+            }
+        }
+
         SincePane(title = "Notifications") {
             Text(text = moment.notif.summary(), color = c.text, fontSize = 14.sp)
             Spacer(Modifier.height(10.dp))
@@ -1175,6 +1215,31 @@ fun DetailScreen(
             }
         }
     }
+}
+
+/** How chosen dates reach the lock screen: the widget where it works, or an ongoing notification. */
+@Composable
+private fun LockScreenOptions(notification: Boolean, onNotificationChange: (Boolean) -> Unit) {
+    val c = SinceTheme.colors
+    val context = LocalContext.current
+    val widgetsLikely = remember { LockScreenUpdater.widgetsLikelySupported(context) }
+    Text(
+        text = if (widgetsLikely) {
+            "If your lock screen supports widgets, add \u201cSince \u2013 Lock Screen\u201d from its widget settings. If you can\u2019t find it there, use the notification."
+        } else {
+            "Lock screen widgets usually aren\u2019t available on this version of Android. Use the notification instead."
+        },
+        color = c.muted,
+        fontSize = 13.sp,
+        lineHeight = 18.sp
+    )
+    Spacer(Modifier.height(8.dp))
+    SinceSwitchRow(
+        title = "Lock screen notification",
+        subtitle = "A silent, ongoing counter for each chosen date",
+        checked = notification,
+        onCheckedChange = onNotificationChange
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1367,6 +1432,7 @@ fun NotificationScreen(
     var everyText by rememberSaveable(moment.id) { mutableStateOf(moment.notif.everyDays.toString()) }
     var customMessage by rememberSaveable(moment.id) { mutableStateOf(moment.notif.customMessage) }
     var milestoneAlerts by rememberSaveable(moment.id) { mutableStateOf(moment.notif.milestoneAlerts) }
+    var countdownAlert by rememberSaveable(moment.id) { mutableStateOf(moment.notif.countdownAlert) }
     var hideDetails by remember(appLock.hideNotifDetails) { mutableStateOf(appLock.hideNotifDetails) }
 
     val diff = remember(moment.date) { DateMath.calc(moment.date) }
@@ -1575,6 +1641,17 @@ fun NotificationScreen(
                 checked = milestoneAlerts,
                 onCheckedChange = { milestoneAlerts = it }
             )
+            if (diff.future) {
+                Spacer(Modifier.height(6.dp))
+                HorizontalDivider(color = c.border)
+                Spacer(Modifier.height(6.dp))
+                SinceSwitchRow(
+                    title = "Countdown alert",
+                    subtitle = "Notify when the countdown reaches zero, at midnight as the day begins",
+                    checked = countdownAlert,
+                    onCheckedChange = { countdownAlert = it }
+                )
+            }
             if (appLock.enabled) {
                 Spacer(Modifier.height(6.dp))
                 HorizontalDivider(color = c.border)
@@ -1605,7 +1682,8 @@ fun NotificationScreen(
                         time = safeTime,
                         everyDays = every,
                         customMessage = customMessage.trim(),
-                        milestoneAlerts = milestoneAlerts
+                        milestoneAlerts = milestoneAlerts,
+                        countdownAlert = countdownAlert
                     )
                 )
             }
@@ -1622,6 +1700,9 @@ fun SettingsScreen(
     onToggleAppLock: (Boolean) -> Unit,
     onToggleBiometric: (Boolean) -> Unit,
     onToggleHideNotifDetails: (Boolean) -> Unit,
+    lockScreenDates: List<Moment>,
+    lockNotification: Boolean,
+    onLockNotificationChange: (Boolean) -> Unit,
     onChangePin: () -> Unit,
     onBack: () -> Unit,
     onCopyBackup: () -> Unit,
@@ -1685,7 +1766,7 @@ fun SettingsScreen(
                 Spacer(Modifier.height(6.dp))
                 SinceSwitchRow(
                     title = "Hide details in notifications",
-                    subtitle = "Also hides pinned titles in the home screen widget",
+                    subtitle = "Also hides titles in widgets and on the lock screen",
                     checked = appLock.hideNotifDetails,
                     onCheckedChange = onToggleHideNotifDetails
                 )
@@ -1696,6 +1777,21 @@ fun SettingsScreen(
                     onClick = onChangePin
                 )
             }
+        }
+
+        SincePane(title = "Lock screen") {
+            Text(
+                text = if (lockScreenDates.isEmpty()) {
+                    "No dates chosen. Open a date and turn on Show on lock screen."
+                } else {
+                    lockScreenDates.joinToString("\n") { "${it.icon} ${it.title}" }
+                },
+                color = c.text,
+                fontSize = 14.sp,
+                lineHeight = 22.sp
+            )
+            Spacer(Modifier.height(10.dp))
+            LockScreenOptions(lockNotification, onLockNotificationChange)
         }
 
         SincePane(title = "Export") {

@@ -21,7 +21,9 @@
 - **Live counters** in days, weeks, hours, or years and months, for past and future dates
 - **Reminders** every day, week or month, or at your own interval, plus milestone alerts
 - **Photos and journal notes** for each date
+- **Countdowns** with a progress ring and an alert when they reach zero
 - **Home screen widget** for pinned dates
+- **Lock screen widget** for up to three dates, or an ongoing notification on phones without lock screen widgets
 - **Share cards** as an image or text
 - **App lock** with a PIN or fingerprint
 - **Backup and restore** to a file you keep

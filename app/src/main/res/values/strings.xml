@@ -3,4 +3,7 @@
     <string name="app_name">Since</string>
     <string name="widget_label">Since – Pinned Dates</string>
     <string name="widget_description">Live elapsed time for your pinned dates</string>
+    <string name="widget_lock_label">Since – Lock Screen</string>
+    <string name="widget_lock_description">Live time since or until the dates you chose for the lock screen</string>
+    <string name="widget_lock_empty">Open a date in Since and turn on Show on lock screen</string>
 </resources>

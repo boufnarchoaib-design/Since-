@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.since.timetracker.data.MomentRepository
+import com.since.timetracker.lockscreen.LockScreenUpdater
 import com.since.timetracker.update.AppUpdater
 import com.since.timetracker.widget.SinceWidgetProvider
 
@@ -15,6 +16,7 @@ class BootReceiver : BroadcastReceiver() {
             val repo = MomentRepository(appCtx)
             ReminderScheduler.rescheduleAll(appCtx, repo.loadMoments())
             SinceWidgetProvider.updateAll(appCtx)
+            LockScreenUpdater.refresh(appCtx)
             if (action == Intent.ACTION_MY_PACKAGE_REPLACED) AppUpdater.onAppReplaced(appCtx)
         }
     }

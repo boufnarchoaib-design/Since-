@@ -57,6 +57,12 @@ class MomentRepository(private val context: Context) {
         prefs.edit().putString(KEY_COUNTER_MODE, mode.key).apply()
     }
 
+    fun loadLockNotification(): Boolean = prefs.getBoolean(KEY_LOCK_NOTIFICATION, false)
+
+    fun saveLockNotification(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_LOCK_NOTIFICATION, enabled).apply()
+    }
+
     fun loadAppLock(): AppLockConfig {
         val raw = prefs.getString(KEY_APP_LOCK, null) ?: return AppLockConfig()
         return try {
@@ -197,10 +203,12 @@ class MomentRepository(private val context: Context) {
                     .put("msg", m.notif.customMessage)
                     .put("msAlerts", m.notif.milestoneAlerts)
                     .put("customMs", customMsArr)
+                    .put("cdAlert", m.notif.countdownAlert)
             )
             .put("journal", journalArr)
             .put("photos", photosArr)
             .put("last", m.last)
+            .put("lock", m.lockScreen)
     }
 
     private fun parseMoment(obj: JSONObject?): Moment? {
@@ -274,11 +282,13 @@ class MomentRepository(private val context: Context) {
                 everyDays = every,
                 customMessage = customMsg,
                 milestoneAlerts = msAlerts,
-                customMilestones = customMs.distinct().sorted()
+                customMilestones = customMs.distinct().sorted(),
+                countdownAlert = notifObj?.optBoolean("cdAlert", true) ?: true
             ),
             last = obj.optLong("last", 0L),
             journal = journal.sortedByDescending { it.timestamp },
-            photos = photos
+            photos = photos,
+            lockScreen = obj.optBoolean("lock", false)
         )
     }
 
@@ -289,6 +299,7 @@ class MomentRepository(private val context: Context) {
         private const val KEY_SORT = "since.sort"
         private const val KEY_THEME = "since.theme"
         private const val KEY_COUNTER_MODE = "since.counter_mode"
+        private const val KEY_LOCK_NOTIFICATION = "since.lock_notification"
         private const val KEY_APP_LOCK = "since.lock"
     }
 }
