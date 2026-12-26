@@ -17,6 +17,12 @@ import com.since.timetracker.data.MomentRepository
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == ReminderScheduler.ACTION_REFILL) {
+            val appCtx = context.applicationContext
+            ReminderScheduler.rescheduleAll(appCtx, MomentRepository(appCtx).loadMoments())
+            return
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,

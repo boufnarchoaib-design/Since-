@@ -51,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,6 +90,7 @@ import com.since.timetracker.data.PhotoItem
 import com.since.timetracker.data.SortMode
 import com.since.timetracker.data.ThemeMode
 import com.since.timetracker.data.Ymd
+import com.since.timetracker.ui.theme.SinceColors
 import com.since.timetracker.ui.theme.SinceTheme
 import kotlinx.coroutines.delay
 import java.util.Calendar
@@ -120,6 +122,9 @@ fun SinceBackground(content: @Composable () -> Unit) {
     }
 }
 
+/** Readable text colour on the accent gradient, which is pale in dark theme and deep in light theme. */
+private fun onAccent(c: SinceColors) = if (c.isDark) Color(0xFF0A0A0C) else Color.White
+
 @Composable
 private fun SinceIconButton(
     label: String,
@@ -141,7 +146,7 @@ private fun SinceIconButton(
 }
 
 @Composable
-private fun SincePane(
+internal fun SincePane(
     title: String,
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit
@@ -177,7 +182,7 @@ private fun SincePane(
 }
 
 @Composable
-private fun SinceButton(
+internal fun SinceButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -204,7 +209,7 @@ private fun SinceButton(
         Text(
             text = text,
             color = when {
-                primary -> Color(0xFF0A0A0C)
+                primary -> onAccent(c)
                 danger -> c.danger
                 else -> c.text
             },
@@ -230,7 +235,7 @@ private fun sinceTextFieldColors() = OutlinedTextFieldDefaults.colors(
 )
 
 @Composable
-private fun SinceSwitchRow(
+internal fun SinceSwitchRow(
     title: String,
     subtitle: String? = null,
     checked: Boolean,
@@ -303,8 +308,8 @@ fun HomeScreen(
     onSettingsClick: () -> Unit
 ) {
     val c = SinceTheme.colors
-    var query by remember { mutableStateOf("") }
-    var activeCategory by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
+    var activeCategory by rememberSaveable { mutableStateOf("") }
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
     val usedCategories = remember(moments) {
@@ -502,7 +507,7 @@ fun HomeScreen(
                 .background(Brush.linearGradient(listOf(c.accent, c.accent2)))
                 .clickable(onClick = onAddClick)
         ) {
-            Text("+", color = Color(0xFF0A0A0C), fontSize = 30.sp, fontWeight = FontWeight.Light)
+            Text("+", color = onAccent(c), fontSize = 30.sp, fontWeight = FontWeight.Light)
         }
     }
 }
@@ -522,13 +527,6 @@ private fun MomentCard(moment: Moment, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .padding(16.dp)
     ) {
-        if (moment.pinned) {
-            Text(
-                text = "📌",
-                fontSize = 11.sp,
-                modifier = Modifier.align(Alignment.TopEnd)
-            )
-        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -545,14 +543,20 @@ private fun MomentCard(moment: Moment, onClick: () -> Unit) {
                 Text(text = moment.icon, fontSize = 26.sp)
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = moment.title,
-                    color = c.text,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = moment.title,
+                        color = c.text,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (moment.pinned) {
+                        Text(text = "📌", fontSize = 11.sp, modifier = Modifier.padding(start = 6.dp))
+                    }
+                }
                 Text(
                     text = "${DateMath.formatDate(moment.date)} · ${DateMath.headText(diff)}",
                     color = c.muted,
@@ -606,10 +610,10 @@ fun DetailScreen(
     var secondTick by remember { mutableIntStateOf(0) }
     var confirmDelete by remember(moment.id) { mutableStateOf(false) }
     var showShareDialog by remember { mutableStateOf(false) }
-    var showMilestoneDialog by remember { mutableStateOf(false) }
-    var milestoneInput by remember { mutableStateOf("") }
-    var showNoteDialog by remember { mutableStateOf(false) }
-    var noteInput by remember { mutableStateOf("") }
+    var showMilestoneDialog by rememberSaveable { mutableStateOf(false) }
+    var milestoneInput by rememberSaveable { mutableStateOf("") }
+    var showNoteDialog by rememberSaveable { mutableStateOf(false) }
+    var noteInput by rememberSaveable { mutableStateOf("") }
     var viewingPhoto by remember { mutableStateOf<PhotoItem?>(null) }
 
     LaunchedEffect(moment.id) {
@@ -1185,11 +1189,11 @@ fun FormScreen(
     val c = SinceTheme.colors
     val context = LocalContext.current
 
-    var title by remember(existing?.id) { mutableStateOf(existing?.title ?: "") }
-    var date by remember(existing?.id) { mutableStateOf(existing?.date ?: "") }
-    var icon by remember(existing?.id) { mutableStateOf(existing?.icon ?: "⭐") }
-    var category by remember(existing?.id) { mutableStateOf(existing?.category ?: "") }
-    var description by remember(existing?.id) { mutableStateOf(existing?.description ?: "") }
+    var title by rememberSaveable(existing?.id) { mutableStateOf(existing?.title ?: "") }
+    var date by rememberSaveable(existing?.id) { mutableStateOf(existing?.date ?: "") }
+    var icon by rememberSaveable(existing?.id) { mutableStateOf(existing?.icon ?: "⭐") }
+    var category by rememberSaveable(existing?.id) { mutableStateOf(existing?.category ?: "") }
+    var description by rememberSaveable(existing?.id) { mutableStateOf(existing?.description ?: "") }
 
     fun openDatePicker() {
         val cal = Calendar.getInstance()
@@ -1205,9 +1209,7 @@ fun FormScreen(
             cal.get(Calendar.YEAR),
             cal.get(Calendar.MONTH),
             cal.get(Calendar.DAY_OF_MONTH)
-        ).apply {
-            datePicker.maxDate = System.currentTimeMillis()
-        }.show()
+        ).show()
     }
 
     Column(
@@ -1360,11 +1362,11 @@ fun NotificationScreen(
     val c = SinceTheme.colors
     val context = LocalContext.current
 
-    var frequency by remember(moment.id) { mutableStateOf(moment.notif.frequency) }
-    var time by remember(moment.id) { mutableStateOf(moment.notif.time) }
-    var everyText by remember(moment.id) { mutableStateOf(moment.notif.everyDays.toString()) }
-    var customMessage by remember(moment.id) { mutableStateOf(moment.notif.customMessage) }
-    var milestoneAlerts by remember(moment.id) { mutableStateOf(moment.notif.milestoneAlerts) }
+    var frequency by rememberSaveable(moment.id) { mutableStateOf(moment.notif.frequency) }
+    var time by rememberSaveable(moment.id) { mutableStateOf(moment.notif.time) }
+    var everyText by rememberSaveable(moment.id) { mutableStateOf(moment.notif.everyDays.toString()) }
+    var customMessage by rememberSaveable(moment.id) { mutableStateOf(moment.notif.customMessage) }
+    var milestoneAlerts by rememberSaveable(moment.id) { mutableStateOf(moment.notif.milestoneAlerts) }
     var hideDetails by remember(appLock.hideNotifDetails) { mutableStateOf(appLock.hideNotifDetails) }
 
     val diff = remember(moment.date) { DateMath.calc(moment.date) }
@@ -1625,7 +1627,9 @@ fun SettingsScreen(
     onCopyBackup: () -> Unit,
     onExportFile: () -> Unit,
     onImportFile: () -> Unit,
-    onRestoreText: (String) -> Unit
+    onRestoreText: (String) -> Unit,
+    updates: @Composable () -> Unit = {},
+    debugTools: @Composable () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val c = SinceTheme.colors
@@ -1696,7 +1700,7 @@ fun SettingsScreen(
 
         SincePane(title = "Export") {
             Text(
-                text = "Save all dates, custom milestones, journal notes, photos and settings as JSON.",
+                text = "Save all dates, custom milestones, journal notes and settings as JSON. Photos are only included in the downloaded file, not in copied text.",
                 color = c.text,
                 fontSize = 14.sp
             )
@@ -1755,9 +1759,12 @@ fun SettingsScreen(
             }
         }
 
+        updates()
+        debugTools()
+
         SincePane(title = "Privacy") {
             Text(
-                text = "Everything stays on this device. No account, no tracking.",
+                text = "Your dates stay on this device. No account, no tracking. Since only goes online to check for updates.",
                 color = c.text,
                 fontSize = 14.sp
             )

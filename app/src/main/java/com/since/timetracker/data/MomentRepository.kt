@@ -7,18 +7,27 @@ import org.json.JSONObject
 class MomentRepository(private val context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    /** True if the last [loadMoments] call had to skip data it couldn't read. */
+    var lastLoadIncomplete = false
+        private set
+
     fun loadMoments(): List<Moment> {
         val raw = prefs.getString(KEY_MOMENTS, "[]") ?: "[]"
-        return try {
+        val result = mutableListOf<Moment>()
+        lastLoadIncomplete = try {
             val arr = JSONArray(raw)
-            val result = mutableListOf<Moment>()
             for (i in 0 until arr.length()) {
                 parseMoment(arr.optJSONObject(i))?.let(result::add)
             }
-            result
+            result.size < arr.length()
         } catch (_: Exception) {
-            emptyList()
+            true
         }
+        // The next save replaces the stored text, so keep the original for recovery
+        if (lastLoadIncomplete) {
+            prefs.edit().putString(KEY_UNREADABLE, raw).apply()
+        }
+        return result
     }
 
     fun saveMoments(moments: List<Moment>) {
@@ -276,6 +285,7 @@ class MomentRepository(private val context: Context) {
     companion object {
         private const val PREFS_NAME = "since_prefs"
         private const val KEY_MOMENTS = "since.v1"
+        private const val KEY_UNREADABLE = "since.v1.unreadable"
         private const val KEY_SORT = "since.sort"
         private const val KEY_THEME = "since.theme"
         private const val KEY_COUNTER_MODE = "since.counter_mode"

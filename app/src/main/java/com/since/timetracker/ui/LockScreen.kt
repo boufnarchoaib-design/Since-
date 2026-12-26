@@ -1,5 +1,6 @@
 package com.since.timetracker.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,8 +44,10 @@ fun LockScreen(
     subtitle: String = "Enter your PIN to continue",
     onVerifyPin: (String) -> Boolean,
     onRequestBiometric: () -> Unit,
+    onForgotPin: (() -> Unit)? = null,
     onCancel: (() -> Unit)? = null
 ) {
+    if (onCancel != null) BackHandler(onBack = onCancel)
     val c = SinceTheme.colors
     var entered by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
@@ -174,6 +177,18 @@ fun LockScreen(
                     text = "Tap to unlock with biometrics",
                     color = c.accent,
                     fontSize = 14.sp
+                )
+            }
+
+            if (onForgotPin != null) {
+                Spacer(Modifier.height(24.dp))
+                Text(
+                    text = "Forgot PIN?",
+                    color = c.accent,
+                    fontSize = 14.sp,
+                    modifier = Modifier
+                        .clickable(onClick = onForgotPin)
+                        .padding(8.dp)
                 )
             }
 

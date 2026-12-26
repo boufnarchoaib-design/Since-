@@ -10,9 +10,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.since.timetracker.BuildConfig
 import com.since.timetracker.MainActivity
 import com.since.timetracker.R
 import com.since.timetracker.data.DateMath
@@ -21,6 +23,8 @@ import com.since.timetracker.data.MomentRepository
 import com.since.timetracker.data.NotifFrequency
 import com.since.timetracker.data.Ymd
 import java.util.Calendar
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 data class ScheduledOccurrence(
     val atMillis: Long,
@@ -33,6 +37,7 @@ object ReminderScheduler {
     const val EXTRA_NOTIF_ID = "notif_id"
     const val EXTRA_TITLE = "title"
     const val EXTRA_BODY = "body"
+    const val ACTION_REFILL = "com.since.timetracker.ACTION_REFILL_REMINDERS"
 
     private const val PREFS_ALARMS = "since_alarm_ids"
     private const val KEY_COUNT = "count"
@@ -103,6 +108,21 @@ object ReminderScheduler {
 
         NotificationManagerCompat.from(context).notify(99_999, notification)
         return true
+    }
+
+    fun scheduledCount(context: Context): Int =
+        context.getSharedPreferences(PREFS_ALARMS, Context.MODE_PRIVATE).getInt(KEY_COUNT, 0)
+
+    private val executor = Executors.newSingleThreadExecutor()
+    private val latestRequest = AtomicInteger()
+
+    /** Reschedules off the main thread. If several requests queue up, only the newest runs. */
+    fun rescheduleAsync(context: Context, moments: List<Moment>) {
+        val appContext = context.applicationContext
+        val request = latestRequest.incrementAndGet()
+        executor.execute {
+            if (request == latestRequest.get()) rescheduleAll(appContext, moments)
+        }
     }
 
     @Synchronized
@@ -202,6 +222,39 @@ object ReminderScheduler {
         }
 
         prefs.edit().putInt(KEY_COUNT, scheduled).apply()
+        if (BuildConfig.DEBUG) {
+            Log.d("SinceReminders", "Scheduled $scheduled of ${candidates.size}, exact=$canExact")
+        }
+
+        val needsRefill = candidates.size > MAX_ALARMS ||
+            moments.any { it.notif.frequency != NotifFrequency.OFF }
+        scheduleRefill(context, alarmManager, needsRefill)
+    }
+
+    /**
+     * Only a limited number of upcoming reminders are queued at once, so top the queue up every
+     * night. Without this, reminders stop once the queue runs out if the app isn't opened.
+     * Runs at 03:30, when it is unlikely to collide with a reminder that is about to fire.
+     */
+    private fun scheduleRefill(context: Context, alarmManager: AlarmManager, needed: Boolean) {
+        val pi = PendingIntent.getBroadcast(
+            context,
+            0,
+            Intent(context, ReminderReceiver::class.java).setAction(ACTION_REFILL),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (!needed) {
+            alarmManager.cancel(pi)
+            return
+        }
+        val next = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 3)
+            set(Calendar.MINUTE, 30)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
+        }
+        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.timeInMillis, pi)
     }
 
     private fun computeRecurringOccurrences(

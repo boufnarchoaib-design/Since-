@@ -3,8 +3,10 @@ package com.since.timetracker.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.net.Uri
 import android.util.Base64
+import androidx.exifinterface.media.ExifInterface
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -30,9 +32,10 @@ object MediaStorage {
     fun savePickedPhoto(context: Context, uri: Uri): PhotoItem? {
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use {
-                BitmapFactory.decodeStream(it, null, bounds)
-            } ?: return null
+            // decodeStream always returns null when only reading bounds, so check the stream and size instead
+            val boundsStream = context.contentResolver.openInputStream(uri) ?: return null
+            boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
             val sample = calculateInSampleSize(bounds.outWidth, bounds.outHeight, MAX_DIM, MAX_DIM)
             val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
@@ -40,7 +43,7 @@ object MediaStorage {
                 BitmapFactory.decodeStream(it, null, decodeOpts)
             } ?: return null
 
-            val scaled = scaleDownIfNeeded(bitmap, MAX_DIM)
+            val scaled = applyExifOrientation(context, uri, scaleDownIfNeeded(bitmap, MAX_DIM))
             val id = newMomentId()
             val fileName = "p_$id.jpg"
             val outFile = photoFile(context, fileName)
@@ -109,6 +112,23 @@ object MediaStorage {
         val stream = ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, stream)
         return stream.toByteArray()
+    }
+
+    /** Cameras often store photos sideways with a rotation tag, which re-encoding would drop. */
+    private fun applyExifOrientation(context: Context, uri: Uri, src: Bitmap): Bitmap {
+        val exif = try {
+            context.contentResolver.openInputStream(uri)?.use { ExifInterface(it) }
+        } catch (_: Exception) {
+            null
+        } ?: return src
+        val degrees = exif.rotationDegrees
+        val flipped = exif.isFlipped
+        if (degrees == 0 && !flipped) return src
+        val matrix = Matrix().apply {
+            if (flipped) postScale(-1f, 1f)
+            postRotate(degrees.toFloat())
+        }
+        return Bitmap.createBitmap(src, 0, 0, src.width, src.height, matrix, true)
     }
 
     private fun scaleDownIfNeeded(src: Bitmap, maxDim: Int): Bitmap {

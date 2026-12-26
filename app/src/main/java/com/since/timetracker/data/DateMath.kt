@@ -96,29 +96,22 @@ object DateMath {
     }
 
     private fun diffYmd(from: Ymd, to: Ymd): Triple<Int, Int, Int> {
-        var y = to.y - from.y
-        var m = to.m - from.m
-        var d = to.d - from.d
-        if (d < 0) {
-            m -= 1
-            var pm = to.m - 1
-            var py = to.y
-            if (pm < 1) {
-                pm = 12
-                py -= 1
-            }
-            d += daysInMonth(py, pm)
+        // Short months clamp to their last day (Jan 31 + 1 month = Feb 28), like anniversaries do
+        fun plusMonths(count: Int): Ymd {
+            val index = from.y * 12 + (from.m - 1) + count
+            val year = index / 12
+            val month = index % 12 + 1
+            return Ymd(year, month, minOf(from.d, daysInMonth(year, month)))
         }
-        if (m < 0) {
-            y -= 1
-            m += 12
-        }
-        return Triple(y, m, d)
+        var months = (to.y - from.y) * 12 + (to.m - from.m)
+        if (utcMillis(plusMonths(months)) > utcMillis(to)) months -= 1
+        val days = ((utcMillis(to) - utcMillis(plusMonths(months))) / DAY_MS).roundToInt()
+        return Triple(months / 12, months % 12, days)
     }
 
-    fun calc(iso: String): DateDiff {
+    fun calc(iso: String, onDay: Ymd = today()): DateDiff {
         val a = parse(iso)
-        val b = today()
+        val b = onDay
         val signed = ((utcMillis(b) - utcMillis(a)) / DAY_MS).roundToInt()
         val future = signed < 0
         val absDays = abs(signed)
@@ -134,23 +127,34 @@ object DateMath {
         )
     }
 
-    fun elapsedHours(iso: String): Long {
-        val diff = calc(iso)
-        val now = Calendar.getInstance()
-        val h = if (diff.future) 23 - now.get(Calendar.HOUR_OF_DAY) else now.get(Calendar.HOUR_OF_DAY)
-        return diff.totalDays.toLong() * 24L + h.toLong()
+    /** Whole hours since the start of the date, or left until it starts. */
+    fun elapsedHours(iso: String, now: Calendar = Calendar.getInstance()): Long {
+        val day = Ymd(
+            now.get(Calendar.YEAR),
+            now.get(Calendar.MONTH) + 1,
+            now.get(Calendar.DAY_OF_MONTH)
+        )
+        val diff = calc(iso, day)
+        val hour = now.get(Calendar.HOUR_OF_DAY)
+        return if (diff.future) {
+            // Today is already partly used up, so only the days after it count in full
+            (diff.totalDays - 1) * 24L + (23 - hour)
+        } else {
+            diff.totalDays * 24L + hour
+        }
     }
 
-    fun nextAnniversary(iso: String): AnniversaryInfo {
+    fun nextAnniversary(iso: String, onDay: Ymd = today()): AnniversaryInfo {
         val a = parse(iso)
-        val b = today()
+        val b = onDay
         if (utcMillis(a) > utcMillis(b)) {
             val left = ((utcMillis(a) - utcMillis(b)) / DAY_MS).roundToInt()
             return AnniversaryInfo(a, left, 0, future = true)
         }
         fun make(year: Int) = Ymd(year, a.m, minOf(a.d, daysInMonth(year, a.m)))
         var next = make(b.y)
-        if (utcMillis(next) < utcMillis(b)) {
+        // The date itself is not an anniversary, so the first one is always a year later
+        if (next.y == a.y || utcMillis(next) < utcMillis(b)) {
             next = make(b.y + 1)
         }
         val left = ((utcMillis(next) - utcMillis(b)) / DAY_MS).roundToInt()
